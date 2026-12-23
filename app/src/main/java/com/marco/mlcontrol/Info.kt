@@ -193,18 +193,53 @@ fun snapshot(ctx: Context): JSONObject {
     sections.put(section("App installate (${apps.size})",
         listOf("Elenco" to apps.mapNotNull { label(it) }.sortedBy { it.lowercase() }.joinToString(", "))))
 
-    fun tile(title: String, value: String, note: String, percent: Int) =
-        JSONObject().put("title", title).put("value", value).put("note", note).put("percent", percent.coerceIn(0, 100))
+    Metrics.sample()
+    val cpu = Metrics.cpuList()
+    val down = Metrics.downList()
+    val up = Metrics.upList()
+    fun speed(bytes: Long) = if (bytes >= 1_000_000) String.format(Locale.ITALY, "%.1f MB/s", bytes / 1e6)
+    else "${bytes / 1000} KB/s"
+    fun gb(bytes: Long) = String.format(Locale.ITALY, "%.1f", bytes / 1e9)
+    fun tile(title: String, value: String, unit: String, note: String) =
+        JSONObject().put("title", title).put("value", value).put("unit", unit).put("note", note)
+    fun percent(part: Long, whole: Long) = (part * 100 / whole.coerceAtLeast(1)).toInt().coerceIn(0, 100)
+    val hot = b.temp >= 40
+
+    // stesso ordine della panoramica di Homedroid
     val tiles = JSONArray()
-        .put(tile("Batteria", "${b.level}%", if (b.charging) "In carica" else "Non in carica", b.level))
-        .put(tile("Temperatura", String.format(Locale.ITALY, "%.1f °C", b.temp), health, (b.temp * 100 / 60).toInt()))
-        .put(tile("Memoria in uso", size(total - free), "${size(free)} liberi su ${size(total)}",
-            ((total - free) * 100 / total.coerceAtLeast(1)).toInt()))
-        .put(tile("RAM in uso", size(mem.totalMem - mem.availMem), "${size(mem.availMem)} libera",
-            ((mem.totalMem - mem.availMem) * 100 / mem.totalMem.coerceAtLeast(1)).toInt()))
+        .put(tile("Frequenza CPU", cpu.lastOrNull()?.toString() ?: "-", "%", "${Runtime.getRuntime().availableProcessors()} core")
+            .put("spark", JSONArray().put(JSONArray(cpu))).put("max", 100))
+        .put(tile("Temperatura", String.format(Locale.ITALY, "%.1f", b.temp), "°C", "Batteria · " + if (hot) "alta" else "normale")
+            .put("percent", (b.temp * 100 / 60).toInt().coerceIn(0, 100)).put("warn", hot))
+        .put(tile("Rete", "↓ " + speed(down.lastOrNull() ?: 0), "", "↑ ${speed(up.lastOrNull() ?: 0)} in invio · tutto il telefono")
+            .put("spark", JSONArray().put(JSONArray(down)).put(JSONArray(up))))
+        .put(tile("Batteria", b.level.toString(), "%", if (b.charging) "In carica" else "Non in carica")
+            .put("percent", b.level).put("warn", b.level <= 20))
+        .put(tile("RAM in uso", gb(mem.totalMem - mem.availMem), "/ ${gb(mem.totalMem)} GB", "${gb(mem.availMem)} GB liberi")
+            .put("percent", percent(mem.totalMem - mem.availMem, mem.totalMem)))
+        .put(tile("Memoria in uso", gb(total - free), "/ ${gb(total)} GB", "${gb(free)} GB liberi")
+            .put("percent", percent(total - free, total)))
+
+    fun service(name: String, on: Boolean, yes: String, no: String, needed: Boolean = false) =
+        JSONObject().put("name", name).put("state", if (on) yes else no).put("on", on).put("problem", needed && !on)
+    val filesOn = prefs(ctx).getBoolean("files", false) && hasFileAccess(ctx)
+    val services = JSONArray()
+        .put(service("Server web", ServerService.running.value, "Attivo", "Spento", needed = true))
+        .put(service("Posizione", hasLocation(ctx), "Concessa", "Da concedere", needed = true))
+        .put(service("Utilizzo delle app", hasUsageAccess(ctx), "Concesso", "Da concedere", needed = true))
+        .put(service("Accesso ai file", filesOn, "Attivo", "Spento"))
+        .put(service("Avvio automatico", prefs(ctx).getBoolean("autostart", false), "Attivo", "Spento"))
+    val list = (0 until services.length()).map { services.getJSONObject(it) }
+    val attention = hot || list.any { it.getBoolean("problem") }
+    val awake = duration(SystemClock.elapsedRealtime())
+    val status = JSONObject().put("ok", !attention)
+        .put("title", if (attention) "Qualcosa richiede attenzione" else "Tutto a posto")
+        .put("note", "${list.count { it.getBoolean("on") }} servizi attivi su ${list.size} · acceso da $awake")
 
     val result = JSONObject().put("sections", sections).put("alerts", Alerts.all(ctx)).put("tiles", tiles)
-        .put("phone", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
+        .put("status", status).put("services", services)
+        .put("addresses", JSONArray(addresses())).put("port", PORT)
+        .put("phone", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · acceso da $awake")
     if (loc != null) {
         result.put("map", String.format(Locale.US,
             "https://www.openstreetmap.org/?mlat=%f&mlon=%f#map=17/%f/%f",

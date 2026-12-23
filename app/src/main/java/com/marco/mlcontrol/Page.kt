@@ -6,8 +6,8 @@ const val PAGE = """<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MLControl</title>
 <style>
-:root{color-scheme:light dark;--bg:#f4f7f5;--side:#e8efea;--card:#fff;--line:#d5e0d9;--text:#16211b;--muted:#5d6f64;--accent:#1f9d5c;--on:#fff}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1412;--side:#18241d;--card:#161e1a;--line:#2a3830;--text:#e8f1ec;--muted:#92a89b;--accent:#6fdc9a;--on:#08150e}}
+:root{color-scheme:light dark;--bg:#f4f7f5;--side:#e8efea;--card:#fff;--line:#d5e0d9;--text:#16211b;--muted:#5d6f64;--accent:#1f9d5c;--on:#fff;--warn:#b97d00}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1412;--side:#18241d;--card:#161e1a;--line:#2a3830;--text:#e8f1ec;--muted:#92a89b;--accent:#6fdc9a;--on:#08150e;--warn:#f5c04e}}
 *{box-sizing:border-box}
 body{font-family:system-ui,sans-serif;font-size:14px;margin:0;background:var(--bg);color:var(--text)}
 [hidden]{display:none!important}
@@ -25,6 +25,13 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--o
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px;min-width:0}
 .grid .card{margin:0}
 .card h2{font-size:14px;margin:0 0 10px}.big{font-size:32px;font-weight:650}
+.banner{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.dot{width:8px;height:8px;border-radius:4px;background:var(--accent);flex:none;display:inline-block}
+.dot.warn{background:var(--warn)}.dot.off{background:var(--muted)}
+.big small{font-size:13px;color:var(--muted);font-weight:400;margin-left:4px}
+svg{display:block;width:100%;height:40px;margin:10px 0}
+.chip{display:inline-block;background:var(--bg);border-radius:6px;padding:5px 9px;margin:0 8px 4px 0}
+.svc{display:flex;align-items:center;gap:12px;padding:8px 0}.svc span:nth-child(2){flex:1}
+#tiles{grid-template-columns:repeat(3,1fr)}@media(max-width:900px){#tiles{grid-template-columns:repeat(2,1fr)}}@media(max-width:460px){#tiles{grid-template-columns:1fr}}
 .meter{height:6px;border-radius:3px;background:var(--bg);margin:12px 0}.meter i{display:block;height:100%;border-radius:3px;background:var(--accent)}
 .muted{color:var(--muted)}
 .row{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.row span:last-child{text-align:right;overflow-wrap:anywhere}
@@ -45,7 +52,9 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <main><h1 id="title">Panoramica</h1><p class="sub"><span id="phone"></span> <span id="status"></span></p>
 <section id="home"><div class="bar"><button id="ring" class="primary">Fai suonare</button><button id="stop">Ferma</button>
 <a class="b" id="map" target="_blank" rel="noreferrer" hidden>Apri la mappa</a></div>
-<div class="grid" id="tiles"></div><div id="alerts"></div></section>
+<div class="card banner"><span class="dot" id="sdot"></span><b id="stitle"></b><span class="muted" id="snote"></span></div>
+<div class="grid" id="tiles"></div><h3>Raggiungi questo telefono</h3><div class="card" id="reach"></div>
+<h3>Servizi</h3><div class="card" id="services"></div><div id="alerts"></div></section>
 <section id="info" hidden></section>
 <section id="apps" hidden></section>
 <section id="files" hidden>
@@ -64,6 +73,14 @@ function save(v){key=v;try{localStorage.setItem('key',v)}catch(e){}cookie()}
 function node(tag,text,cls){var n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
 function card(title,rows){var c=node('div',null,'card');c.appendChild(node('h2',title));
   rows.forEach(function(r){var d=node('div',null,'row');if(r[1].length<=60)d.appendChild(node('span',r[0],'muted'));d.appendChild(node('span',r[1]));c.appendChild(d)});return c}
+function spark(series,fixed){
+  var ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 100 40');svg.setAttribute('preserveAspectRatio','none');
+  var max=fixed||1;if(!fixed)series.forEach(function(a){a.forEach(function(v){if(v>max)max=v})});
+  series.forEach(function(a){if(a.length<2)return;
+    var pts=a.map(function(v,i){return (100*i/(a.length-1)).toFixed(1)+','+(39-38*v/max).toFixed(1)}).join(' ');
+    var area=document.createElementNS(ns,'polygon');area.setAttribute('points','0,40 '+pts+' 100,40');area.setAttribute('style','fill:var(--accent);opacity:.18');svg.appendChild(area);
+    var line=document.createElementNS(ns,'polyline');line.setAttribute('points',pts);line.setAttribute('style','fill:none;stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke');svg.appendChild(line)});
+  return svg}
 function show(on){el('app').hidden=!on;el('login').hidden=on}
 function logout(msg){save('');show(false);el('bad').textContent=msg||''}
 function api(method,url,body){return fetch(url,{method:method,headers:{'X-Key':key},body:body}).then(function(r){
@@ -75,8 +92,15 @@ function load(){
   api('GET','/api/info').then(function(r){return r.json()}).then(function(d){
     show(true);cookie();el('phone').textContent=d.phone;el('status').textContent='· aggiornato alle '+new Date().toLocaleTimeString('it-IT');
     el('tiles').textContent='';
-    d.tiles.forEach(function(t){var c=node('div',null,'card');c.appendChild(node('h2',t.title));c.appendChild(node('div',t.value,'big'));
-      var m=node('div',null,'meter'),i=node('i');i.style.width=t.percent+'%';m.appendChild(i);c.appendChild(m);c.appendChild(node('div',t.note,'muted'));el('tiles').appendChild(c)});
+    d.tiles.forEach(function(t){var c=node('div',null,'card');c.appendChild(node('h2',t.title));
+      var v=node('div',t.value,'big');v.appendChild(node('small',t.unit));c.appendChild(v);
+      if(t.spark){c.appendChild(spark(t.spark,t.max))}else{var m=node('div',null,'meter'),i=node('i');i.style.width=t.percent+'%';if(t.warn)i.style.background='var(--warn)';m.appendChild(i);c.appendChild(m)}
+      c.appendChild(node('div',t.note,'muted'));el('tiles').appendChild(c)});
+    el('sdot').className=d.status.ok?'dot':'dot warn';el('stitle').textContent=d.status.title;el('snote').textContent=d.status.note;
+    el('reach').textContent='';d.addresses.forEach(function(x){el('reach').appendChild(node('span',x,'chip'))});
+    el('reach').appendChild(node('span','Pannello sulla porta '+d.port,'muted'));
+    el('services').textContent='';d.services.forEach(function(x){var r=node('div',null,'svc');
+      r.appendChild(node('span',null,x.problem?'dot warn':x.on?'dot':'dot off'));r.appendChild(node('span',x.name));r.appendChild(node('span',x.state,'muted'));el('services').appendChild(r)});
     var a=d.alerts.slice().reverse().slice(0,10).map(function(x){return [new Date(x.time).toLocaleString('it-IT'),x.text]});
     el('alerts').textContent='';el('alerts').appendChild(card('Avvisi',a.length?a:[['','Nessun avviso']]));
     el('info').textContent='';el('apps').textContent='';
@@ -120,6 +144,6 @@ el('file').onchange=el('folder').onchange=function(e){upload(e.target.files);e.t
 var drop=el('drop');
 drop.ondragover=function(e){e.preventDefault();drop.className='over'};drop.ondragleave=function(){drop.className=''};
 drop.ondrop=function(e){e.preventDefault();drop.className='';upload(e.dataTransfer.files)};
-load();setInterval(load,10000);
+load();setInterval(load,5000);
 </script></body></html>
 """

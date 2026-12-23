@@ -133,6 +133,7 @@ class ServerService : Service() {
         keepAwake()
         if (place) watchLocation()
         main.post(checks)
+        main.post(sampler)
         return START_NOT_STICKY
     }
 
@@ -164,6 +165,13 @@ class ServerService : Service() {
     }
 
     private val autoStop = Runnable { stopRing() }
+
+    private val sampler = object : Runnable {
+        override fun run() {
+            Metrics.sample()
+            main.postDelayed(this, 5000)
+        }
+    }
 
     private fun startRing() {
         if (player != null) return
@@ -200,6 +208,7 @@ class ServerService : Service() {
     override fun onDestroy() {
         stopRing()
         main.removeCallbacks(checks)
+        main.removeCallbacks(sampler)
         server?.stop()
         server = null
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(listener) }

@@ -15,8 +15,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -116,7 +120,18 @@ private fun ServerScreen(onChange: () -> Unit) {
         ) else ask.launch(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE))
     }
 
-    MLSettingsScaffold("Questo telefono", onBack = null) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var overview by remember { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(tab) {
+        while (tab == 0) {
+            runCatching { withContext(Dispatchers.Default) { snapshot(ctx) } }.onSuccess { overview = it }
+            delay(5000)
+        }
+    }
+
+    Tabs("Impostazioni", tab, { tab = it }) {
+    MLSettingsScaffold(if (tab == 0) "Panoramica" else "Questo telefono", onBack = null) {
+        if (tab == 0) overview?.let { Overview(it) } else {
         MLGroup("Accesso") {
             MLSwitchRow("Server attivo", if (running) "Raggiungibile" else "Spento", running) { if (it) start() else stop() }
             MLSwitchRow("Avvio automatico", "Riparte da solo dopo l'accensione del telefono", autostart) {
@@ -164,6 +179,22 @@ private fun ServerScreen(onChange: () -> Unit) {
         }
         if (running) Text("Dopo aver cambiato i permessi, spegni e riaccendi il server.", Modifier.padding(20.dp))
         MLGroup { MLNavRow("Cambia modalità") { onChange() } }
+        }
+    }
+    }
+}
+
+/** Barra in basso con la panoramica e la seconda pagina. */
+@Composable
+private fun Tabs(second: String, tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        androidx.compose.foundation.layout.Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
+            key(tab) { content() }
+        }
+        NavigationBar {
+            NavigationBarItem(tab == 0, { onTab(0) }, { Icon(Icons.Outlined.Dashboard, null) }, label = { Text("Panoramica") })
+            NavigationBarItem(tab == 1, { onTab(1) }, { Icon(Icons.Outlined.Tune, null) }, label = { Text(second) })
+        }
     }
 }
 
@@ -191,7 +222,10 @@ private fun ClientScreen(onChange: () -> Unit) {
     }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
-    MLSettingsScaffold("Controlla", onBack = null) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+
+    Tabs("Comandi e dettagli", tab, { tab = it }) {
+    MLSettingsScaffold(if (tab == 0 && connected) "Panoramica" else "Controlla", onBack = null) {
         if (!connected) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Indirizzo IP del telefono") }, singleLine = true)
@@ -208,6 +242,7 @@ private fun ClientScreen(onChange: () -> Unit) {
             }
         } else {
             if (status.isNotEmpty()) Text(status, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error)
+            if (tab == 0) data?.let { Overview(it) } else {
             MLGroup("Comandi") {
                 MLNavRow("File e pannello completo", "Si apre nel browser: trasferisci e gestisci i file") {
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$host:$PORT")))
@@ -255,7 +290,10 @@ private fun ClientScreen(onChange: () -> Unit) {
                     status = ""
                 }
             }
+            MLGroup { MLNavRow("Cambia modalità") { onChange() } }
+            }
         }
-        MLGroup { MLNavRow("Cambia modalità") { onChange() } }
+        if (!connected) MLGroup { MLNavRow("Cambia modalità") { onChange() } }
+    }
     }
 }
