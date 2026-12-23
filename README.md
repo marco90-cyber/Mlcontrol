@@ -9,5 +9,7 @@ Controlla il tuo telefono Android da un altro telefono o dal browser del PC.
 Mostra batteria, memoria, rete, posizione, utilizzo delle app; fa suonare il telefono e invia avvisi
 (batteria scarica o carica, surriscaldamento, memoria quasi piena, cambio rete o posizione).
 
+Con **Avvio automatico** il server riparte dopo l'accensione (al primo sblocco).
+
 Per ora funziona sulla rete di casa; il collegamento è in HTTP, da usare solo su reti di cui ti fidi
 (da fuori: Tailscale). Sul telefono controllato resta sempre una notifica visibile.

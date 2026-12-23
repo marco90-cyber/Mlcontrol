@@ -40,6 +40,7 @@ class ServerService : Service() {
         val running = mutableStateOf(false)
         val ringing = mutableStateOf(false)
         const val STOP_RING = "stopRing"
+        const val FROM_BOOT = "fromBoot"
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -105,14 +106,15 @@ class ServerService : Service() {
             if (server == null) stopSelf()
             return START_NOT_STICKY
         }
-        if (server != null) return START_NOT_STICKY
-
-        val note = notification(this, "Accesso remoto", "MLControl attivo", "Questo telefono è visibile con la chiave di accesso")
-        if (Build.VERSION.SDK_INT >= 34) {
-            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            if (hasLocation(this)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            startForeground(1, note, type)
-        } else startForeground(1, note)
+        // all'accensione la posizione si può usare solo col permesso "Consenti sempre"
+        val fromBoot = intent?.getBooleanExtra(FROM_BOOT, false) == true
+        val place = if (fromBoot) hasBackgroundLocation(this) else hasLocation(this)
+        goForeground(place)
+        if (server != null) {
+            // app riaperta: aggiunge la posizione se all'accensione mancava
+            if (place) watchLocation()
+            return START_NOT_STICKY
+        }
 
         val web = WebServer({ accessKey(this) }, { snapshot(this).toString() }) { on ->
             main.post { if (on) startRing() else stopRing() }
@@ -125,9 +127,18 @@ class ServerService : Service() {
         server = web
         running.value = true
         keepAwake()
-        watchLocation()
+        if (place) watchLocation()
         main.post(checks)
         return START_NOT_STICKY
+    }
+
+    private fun goForeground(withLocation: Boolean) {
+        val note = notification(this, "Accesso remoto", "MLControl attivo", "Questo telefono è visibile con la chiave di accesso")
+        if (Build.VERSION.SDK_INT >= 34) {
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (withLocation) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            startForeground(1, note, type)
+        } else startForeground(1, note)
     }
 
     @SuppressLint("WakelockTimeout")

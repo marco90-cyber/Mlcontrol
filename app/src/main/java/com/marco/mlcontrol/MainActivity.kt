@@ -91,6 +91,8 @@ private fun ServerScreen(onChange: () -> Unit) {
         ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
     val running = ServerService.running.value
+    val background = remember(tick) { hasBackgroundLocation(ctx) }
+    var autostart by remember { mutableStateOf(prefs(ctx).getBoolean("autostart", false)) }
 
     fun start() = ctx.startForegroundService(Intent(ctx, ServerService::class.java))
     fun stop() = ctx.stopService(Intent(ctx, ServerService::class.java))
@@ -102,9 +104,17 @@ private fun ServerScreen(onChange: () -> Unit) {
         ask.launch(list.toTypedArray())
     }
 
+    // se il server è partito da solo, aprendo l'app riprende anche la posizione
+    LaunchedEffect(running) { if (running) start() }
+    val askAlways = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+
     MLSettingsScaffold("Questo telefono", onBack = null) {
         MLGroup("Accesso") {
             MLSwitchRow("Server attivo", if (running) "Raggiungibile" else "Spento", running) { if (it) start() else stop() }
+            MLSwitchRow("Avvio automatico", "Riparte da solo dopo l'accensione del telefono", autostart) {
+                autostart = it
+                prefs(ctx).edit().putBoolean("autostart", it).apply()
+            }
             if (running) {
                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
                     Text("Apri nel browser")
@@ -124,6 +134,11 @@ private fun ServerScreen(onChange: () -> Unit) {
         }
         MLGroup("Permessi") {
             MLNavRow("Posizione e notifiche", if (location) "Posizione concessa" else "Da concedere") { permissions() }
+            if (Build.VERSION.SDK_INT >= 29 && location) {
+                MLNavRow("Posizione sempre", if (background) "Concessa" else "Scegli \"Consenti sempre\": serve con l'avvio automatico") {
+                    askAlways.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                }
+            }
             MLNavRow("Utilizzo delle app", if (usage) "Concesso" else "Da concedere") {
                 ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }

@@ -87,6 +87,10 @@ fun lastLocation(ctx: Context): Location? {
         .maxByOrNull { it.time }
 }
 
+/** Posizione anche con l'app chiusa: serve per leggerla dopo l'avvio automatico. */
+fun hasBackgroundLocation(ctx: Context) =
+    hasLocation(ctx) && (Build.VERSION.SDK_INT < 29 || granted(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+
 @Suppress("DEPRECATION")
 fun hasUsageAccess(ctx: Context): Boolean {
     val ops = ctx.getSystemService(AppOpsManager::class.java)
