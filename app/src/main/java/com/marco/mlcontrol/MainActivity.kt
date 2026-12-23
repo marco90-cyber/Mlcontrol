@@ -108,6 +108,14 @@ private fun ServerScreen(onChange: () -> Unit) {
     LaunchedEffect(running) { if (running) start() }
     val askAlways = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
 
+    var files by remember { mutableStateOf(prefs(ctx).getBoolean("files", false)) }
+    val fileAccess = remember(tick) { hasFileAccess(ctx) }
+    fun askFiles() {
+        if (Build.VERSION.SDK_INT >= 30) ctx.startActivity(
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName))
+        ) else ask.launch(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE))
+    }
+
     MLSettingsScaffold("Questo telefono", onBack = null) {
         MLGroup("Accesso") {
             MLSwitchRow("Server attivo", if (running) "Raggiungibile" else "Spento", running) { if (it) start() else stop() }
@@ -131,6 +139,14 @@ private fun ServerScreen(onChange: () -> Unit) {
                     ctx.startService(Intent(ctx, ServerService::class.java).setAction(ServerService.STOP_RING))
                 }
             }
+        }
+        MLGroup("File") {
+            MLSwitchRow("Accesso ai file", "Sfoglia, carica, scarica ed elimina da remoto", files) {
+                files = it
+                prefs(ctx).edit().putBoolean("files", it).apply()
+                if (it && !fileAccess) askFiles()
+            }
+            if (files && !fileAccess) MLNavRow("Permesso per i file", "Da concedere") { askFiles() }
         }
         MLGroup("Permessi") {
             MLNavRow("Posizione e notifiche", if (location) "Posizione concessa" else "Da concedere") { permissions() }
@@ -193,6 +209,9 @@ private fun ClientScreen(onChange: () -> Unit) {
         } else {
             if (status.isNotEmpty()) Text(status, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error)
             MLGroup("Comandi") {
+                MLNavRow("File e pannello completo", "Si apre nel browser: trasferisci e gestisci i file") {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$host:$PORT")))
+                }
                 MLNavRow("Fai suonare") { send("/api/ring") }
                 MLNavRow("Ferma la suoneria") { send("/api/stop") }
                 data?.optString("map")?.takeIf { it.isNotEmpty() }?.let { url ->

@@ -193,7 +193,18 @@ fun snapshot(ctx: Context): JSONObject {
     sections.put(section("App installate (${apps.size})",
         listOf("Elenco" to apps.mapNotNull { label(it) }.sortedBy { it.lowercase() }.joinToString(", "))))
 
-    val result = JSONObject().put("sections", sections).put("alerts", Alerts.all(ctx))
+    fun tile(title: String, value: String, note: String, percent: Int) =
+        JSONObject().put("title", title).put("value", value).put("note", note).put("percent", percent.coerceIn(0, 100))
+    val tiles = JSONArray()
+        .put(tile("Batteria", "${b.level}%", if (b.charging) "In carica" else "Non in carica", b.level))
+        .put(tile("Temperatura", String.format(Locale.ITALY, "%.1f °C", b.temp), health, (b.temp * 100 / 60).toInt()))
+        .put(tile("Memoria in uso", size(total - free), "${size(free)} liberi su ${size(total)}",
+            ((total - free) * 100 / total.coerceAtLeast(1)).toInt()))
+        .put(tile("RAM in uso", size(mem.totalMem - mem.availMem), "${size(mem.availMem)} libera",
+            ((mem.totalMem - mem.availMem) * 100 / mem.totalMem.coerceAtLeast(1)).toInt()))
+
+    val result = JSONObject().put("sections", sections).put("alerts", Alerts.all(ctx)).put("tiles", tiles)
+        .put("phone", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
     if (loc != null) {
         result.put("map", String.format(Locale.US,
             "https://www.openstreetmap.org/?mlat=%f&mlon=%f#map=17/%f/%f",

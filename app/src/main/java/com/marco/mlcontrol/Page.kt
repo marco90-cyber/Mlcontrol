@@ -1,63 +1,125 @@
+// Grafica ispirata al pannello di Homedroid (GPL-3.0, https://github.com/sudiptacmd/homedroid).
+// Niente simbolo del dollaro: in Kotlin aprirebbe un'interpolazione.
 package com.marco.mlcontrol
 
-// Pagina per il browser. Niente simbolo del dollaro: in Kotlin aprirebbe un'interpolazione.
 const val PAGE = """<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MLControl</title>
 <style>
-:root{color-scheme:light dark;--card:#eef1f6}
-@media(prefers-color-scheme:dark){:root{--card:#1d2128}}
-body{font-family:system-ui,sans-serif;max-width:900px;margin:auto;padding:16px}
-#grid{columns:2 320px;column-gap:12px}
-.card{background:var(--card);border-radius:24px;padding:14px 18px;margin-bottom:12px;break-inside:avoid}
-h2{font-size:1rem;margin:0 0 8px}
-.row{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
-.row span:last-child{text-align:right;overflow-wrap:anywhere}
-.long{display:block;padding:4px 0}
-button,input,a.b{font:inherit;padding:10px 18px;border-radius:20px;border:1px solid #888;background:none;color:inherit;text-decoration:none;cursor:pointer}
-nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-[hidden]{display:none}
+:root{color-scheme:light dark;--bg:#f4f7f5;--side:#e8efea;--card:#fff;--line:#d5e0d9;--text:#16211b;--muted:#5d6f64;--accent:#1f9d5c;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1412;--side:#18241d;--card:#161e1a;--line:#2a3830;--text:#e8f1ec;--muted:#92a89b;--accent:#6fdc9a;--on:#08150e}}
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;font-size:14px;margin:0;background:var(--bg);color:var(--text)}
+[hidden]{display:none!important}
+#app{display:flex;min-height:100vh}
+aside{width:220px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:4px}
+aside b{font-size:17px;padding:4px 10px 14px}
+aside button{border:1px solid transparent;text-align:left;background:none}
+aside button.on{border-color:var(--line);background:var(--card);color:var(--accent)}
+main{flex:1;min-width:0;padding:28px;max-width:1100px}
+h1{margin:0;font-size:28px}.sub{color:var(--muted);margin:6px 0 20px}
+button,a.b,input{font:inherit;color:inherit;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-decoration:none}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px;min-width:0}
+.grid .card{margin:0}
+.card h2{font-size:14px;margin:0 0 10px}.big{font-size:32px;font-weight:650}
+.meter{height:6px;border-radius:3px;background:var(--bg);margin:12px 0}.meter i{display:block;height:100%;border-radius:3px;background:var(--accent)}
+.muted{color:var(--muted)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.row span:last-child{text-align:right;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line)}
+td,th{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left}
+td.name{cursor:pointer;overflow-wrap:anywhere}td.act{text-align:right;white-space:nowrap}
+td button,td a.b{padding:4px 9px;margin-left:4px}
+#drop.over{outline:2px dashed var(--accent)}
+#login{max-width:340px;margin:18vh auto;padding:0 16px}
+@media(max-width:700px){#app{display:block}aside{width:auto;flex-direction:row;flex-wrap:wrap;border-right:0}aside b{width:100%;padding-bottom:4px}main{padding:16px}.hide{display:none}}
 </style></head><body>
-<h1>MLControl</h1>
-<form id="login" hidden><p>Scrivi la chiave mostrata sul telefono.</p>
-<input id="key" autocomplete="off" autocapitalize="none"> <button>Entra</button></form>
-<p id="status"></p>
+<form id="login" hidden><h1>MLControl</h1><p>Scrivi la chiave mostrata sul telefono.</p>
+<input id="key" autocomplete="off" autocapitalize="none"> <button class="primary">Entra</button><p id="bad"></p></form>
 <div id="app" hidden>
-<nav><button id="ring">Fai suonare</button><button id="stop">Ferma</button>
-<a class="b" id="map" target="_blank" rel="noreferrer" hidden>Apri la mappa</a><button id="out">Esci</button></nav>
-<div id="grid"></div></div>
+<aside><b>MLControl</b>
+<button data-v="home" class="on">Panoramica</button><button data-v="info">Dettagli</button>
+<button data-v="apps">App</button><button data-v="files">File</button><button id="out">Esci</button></aside>
+<main><h1 id="title">Panoramica</h1><p class="sub"><span id="phone"></span> <span id="status"></span></p>
+<section id="home"><div class="bar"><button id="ring" class="primary">Fai suonare</button><button id="stop">Ferma</button>
+<a class="b" id="map" target="_blank" rel="noreferrer" hidden>Apri la mappa</a></div>
+<div class="grid" id="tiles"></div><div id="alerts"></div></section>
+<section id="info" hidden></section>
+<section id="apps" hidden></section>
+<section id="files" hidden>
+<div class="bar"><button id="up">Su</button><span id="path"></span><span class="muted" id="free"></span></div>
+<div class="bar"><button id="mkdir">Nuova cartella</button><button id="pickDir">Carica cartella</button><button id="pick" class="primary">Carica file</button>
+<input type="file" id="file" multiple hidden><input type="file" id="folder" webkitdirectory hidden></div>
+<p id="progress"></p>
+<div id="drop"><table><thead><tr><th>Nome</th><th class="hide">Dimensione</th><th class="hide">Modificato</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
+<p class="muted">Trascina qui i file per caricarli. Le cartelle si scaricano in zip.</p></section>
+</main></div>
 <script>
 var el=function(i){return document.getElementById(i)};
-var key='';try{key=localStorage.getItem('key')||''}catch(e){}
-function save(v){key=v;try{localStorage.setItem('key',v)}catch(e){}}
-function card(title,rows){
-  var c=document.createElement('div');c.className='card';
-  var h=document.createElement('h2');h.textContent=title;c.appendChild(h);
-  rows.forEach(function(r){
-    var d=document.createElement('div');d.className=r[1].length>60?'long':'row';
-    if(d.className==='row'){var a=document.createElement('span');a.textContent=r[0];d.appendChild(a)}
-    var b=document.createElement('span');b.textContent=r[1];d.appendChild(b);c.appendChild(d)});
-  return c}
-function show(logged){el('app').hidden=!logged;el('login').hidden=logged}
+var key='',cwd='';try{key=localStorage.getItem('key')||''}catch(e){}
+function cookie(){document.cookie='mlc='+key+';path=/;SameSite=Strict'+(key?'':';max-age=0')}
+function save(v){key=v;try{localStorage.setItem('key',v)}catch(e){}cookie()}
+function node(tag,text,cls){var n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
+function card(title,rows){var c=node('div',null,'card');c.appendChild(node('h2',title));
+  rows.forEach(function(r){var d=node('div',null,'row');if(r[1].length<=60)d.appendChild(node('span',r[0],'muted'));d.appendChild(node('span',r[1]));c.appendChild(d)});return c}
+function show(on){el('app').hidden=!on;el('login').hidden=on}
+function logout(msg){save('');show(false);el('bad').textContent=msg||''}
+function api(method,url,body){return fetch(url,{method:method,headers:{'X-Key':key},body:body}).then(function(r){
+  if(r.status===401){logout('Chiave errata');throw new Error('Chiave errata')}
+  if(!r.ok)return r.text().then(function(t){throw new Error(t)});
+  return r})}
 function load(){
   if(!key){show(false);return}
-  fetch('/api/info',{headers:{'X-Key':key}}).then(function(r){
-    if(r.status===401){save('');show(false);el('status').textContent='Chiave errata';return}
-    if(!r.ok)throw new Error();
-    return r.json().then(function(d){
-      show(true);el('status').textContent='Aggiornato alle '+new Date().toLocaleTimeString('it-IT');
-      var g=el('grid');g.textContent='';
-      var alerts=d.alerts.slice().reverse().slice(0,10).map(function(a){
-        return [new Date(a.time).toLocaleString('it-IT'),a.text]});
-      if(alerts.length)g.appendChild(card('Avvisi',alerts));
-      d.sections.forEach(function(s){g.appendChild(card(s.title,s.rows))});
-      el('map').hidden=!d.map;if(d.map)el('map').href=d.map})
-  }).catch(function(){el('status').textContent='Telefono non raggiungibile'})}
-function post(p){fetch(p,{method:'POST',headers:{'X-Key':key}})}
-el('login').onsubmit=function(e){e.preventDefault();save(el('key').value.trim());el('status').textContent='';load()};
-el('ring').onclick=function(){post('/api/ring')};
-el('stop').onclick=function(){post('/api/stop')};
-el('out').onclick=function(){save('');el('status').textContent='';show(false)};
+  api('GET','/api/info').then(function(r){return r.json()}).then(function(d){
+    show(true);cookie();el('phone').textContent=d.phone;el('status').textContent='· aggiornato alle '+new Date().toLocaleTimeString('it-IT');
+    el('tiles').textContent='';
+    d.tiles.forEach(function(t){var c=node('div',null,'card');c.appendChild(node('h2',t.title));c.appendChild(node('div',t.value,'big'));
+      var m=node('div',null,'meter'),i=node('i');i.style.width=t.percent+'%';m.appendChild(i);c.appendChild(m);c.appendChild(node('div',t.note,'muted'));el('tiles').appendChild(c)});
+    var a=d.alerts.slice().reverse().slice(0,10).map(function(x){return [new Date(x.time).toLocaleString('it-IT'),x.text]});
+    el('alerts').textContent='';el('alerts').appendChild(card('Avvisi',a.length?a:[['','Nessun avviso']]));
+    el('info').textContent='';el('apps').textContent='';
+    d.sections.forEach(function(s){var apps=s.title.indexOf('App')===0||s.title.indexOf('Utilizzo')===0;el(apps?'apps':'info').appendChild(card(s.title,s.rows))});
+    el('map').hidden=!d.map;if(d.map)el('map').href=d.map
+  }).catch(function(){el('status').textContent='· telefono non raggiungibile'})}
+function q(p){return '?path='+encodeURIComponent(p)}
+function join(a,b){return a?a+'/'+b:b}
+function size(n){var u=['B','KB','MB','GB'],i=0;while(n>=1000&&i<3){n/=1000;i++}return (i?n.toFixed(1):n)+' '+u[i]}
+function fail(e){el('progress').textContent=e.message}
+function files(){
+  api('GET','/api/files'+q(cwd)).then(function(r){return r.json()}).then(function(d){
+    el('path').textContent='/'+cwd;el('free').textContent=size(d.free)+' liberi';el('list').textContent='';
+    d.entries.forEach(function(f){
+      var p=join(cwd,f.name),tr=node('tr'),n=node('td',(f.dir?'📁 ':'📄 ')+f.name,'name'),act=node('td',null,'act');
+      if(f.dir)n.onclick=function(){cwd=p;el('progress').textContent='';files()};
+      var dl=node('a','Scarica','b');dl.href='/api/files/download'+q(p);act.appendChild(dl);
+      var mv=node('button','Rinomina');mv.onclick=function(){var v=prompt('Nuovo nome o percorso',p);
+        if(v&&v!==p)api('POST','/api/files/move'+q(p)+'&to='+encodeURIComponent(v)).then(files).catch(fail)};act.appendChild(mv);
+      var rm=node('button','Elimina');rm.onclick=function(){if(confirm('Eliminare '+f.name+(f.dir?' e tutto il contenuto':'')+'?'))api('DELETE','/api/files'+q(p)).then(files).catch(fail)};act.appendChild(rm);
+      tr.appendChild(n);tr.appendChild(node('td',f.dir?'':size(f.size),'hide'));tr.appendChild(node('td',new Date(f.modified).toLocaleString('it-IT'),'hide'));tr.appendChild(act);el('list').appendChild(tr)})
+  }).catch(fail)}
+function upload(list){
+  var all=Array.prototype.slice.call(list),dir=cwd,done=0;
+  function next(){
+    if(done>=all.length){el('progress').textContent='Caricati '+done+' file';files();return}
+    var f=all[done];el('progress').textContent='Carico '+(done+1)+' di '+all.length+': '+f.name;
+    api('PUT','/api/files'+q(join(dir,f.webkitRelativePath||f.name)),f).then(function(){done++;next()}).catch(fail)}
+  next()}
+var names={home:'Panoramica',info:'Dettagli',apps:'App',files:'File'};
+Array.prototype.forEach.call(document.querySelectorAll('[data-v]'),function(b){b.onclick=function(){
+  Object.keys(names).forEach(function(v){el(v).hidden=v!==b.dataset.v;document.querySelector('[data-v='+v+']').className=v===b.dataset.v?'on':''});
+  el('title').textContent=names[b.dataset.v];if(b.dataset.v==='files')files()}});
+el('login').onsubmit=function(e){e.preventDefault();save(el('key').value.trim().toLowerCase());el('bad').textContent='';load()};
+el('ring').onclick=function(){api('POST','/api/ring')};el('stop').onclick=function(){api('POST','/api/stop')};
+el('out').onclick=function(){logout()};
+el('up').onclick=function(){cwd=cwd.split('/').slice(0,-1).join('/');files()};
+el('mkdir').onclick=function(){var v=prompt('Nome della cartella');if(v)api('POST','/api/files/mkdir'+q(join(cwd,v))).then(files).catch(fail)};
+el('pick').onclick=function(){el('file').click()};el('pickDir').onclick=function(){el('folder').click()};
+el('file').onchange=el('folder').onchange=function(e){upload(e.target.files);e.target.value=''};
+var drop=el('drop');
+drop.ondragover=function(e){e.preventDefault();drop.className='over'};drop.ondragleave=function(){drop.className=''};
+drop.ondrop=function(e){e.preventDefault();drop.className='';upload(e.dataTransfer.files)};
 load();setInterval(load,10000);
 </script></body></html>
 """

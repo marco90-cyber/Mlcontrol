@@ -116,9 +116,13 @@ class ServerService : Service() {
             return START_NOT_STICKY
         }
 
-        val web = WebServer({ accessKey(this) }, { snapshot(this).toString() }) { on ->
-            main.post { if (on) startRing() else stopRing() }
-        }
+        val browser = FileBrowser(this)
+        val web = WebServer(
+            { accessKey(this) },
+            { snapshot(this).toString() },
+            { on -> main.post { if (on) startRing() else stopRing() } },
+            browser::handle
+        )
         if (runCatching { web.start() }.isFailure) {
             web.stop()
             stopSelf()

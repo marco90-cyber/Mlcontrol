@@ -11,5 +11,12 @@ Mostra batteria, memoria, rete, posizione, utilizzo delle app; fa suonare il tel
 
 Con **Avvio automatico** il server riparte dopo l'accensione (al primo sblocco).
 
+Con **Accesso ai file** (spento di base) puoi sfogliare, caricare, scaricare, rinominare ed eliminare.
+
+## Licenza e crediti
+
+GPL-3.0 (vedi `LICENSE`). La gestione file è adattata da [Homedroid](https://github.com/sudiptacmd/homedroid)
+di Sudipta Goswami, a cui si ispira anche la grafica del pannello web.
+
 Per ora funziona sulla rete di casa; il collegamento è in HTTP, da usare solo su reti di cui ti fidi
 (da fuori: Tailscale). Sul telefono controllato resta sempre una notifica visibile.
