@@ -17,6 +17,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -113,6 +114,12 @@ private fun ServerScreen(onChange: () -> Unit) {
     val askAlways = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
 
     var files by remember { mutableStateOf(prefs(ctx).getBoolean("files", false)) }
+    var camera by remember { mutableStateOf(prefs(ctx).getBoolean("camera", false)) }
+    val cameraAccess = remember(tick) { hasCamera(ctx) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        tick++
+        if (ServerService.running.value) start()
+    }
     val fileAccess = remember(tick) { hasFileAccess(ctx) }
     fun askFiles() {
         if (Build.VERSION.SDK_INT >= 30) ctx.startActivity(
@@ -163,6 +170,15 @@ private fun ServerScreen(onChange: () -> Unit) {
             }
             if (files && !fileAccess) MLNavRow("Permesso per i file", "Da concedere") { askFiles() }
         }
+        MLGroup("Fotocamera") {
+            MLSwitchRow("Fotocamera da remoto", "Guarda dalle fotocamere; una notifica avvisa mentre è in uso", camera) {
+                camera = it
+                prefs(ctx).edit().putBoolean("camera", it).apply()
+                if (it && !cameraAccess) askCamera.launch(Manifest.permission.CAMERA)
+                else if (running) start()
+            }
+            if (camera && !cameraAccess) MLNavRow("Permesso fotocamera", "Da concedere") { askCamera.launch(Manifest.permission.CAMERA) }
+        }
         MLGroup("Permessi") {
             MLNavRow("Posizione e notifiche", if (location) "Posizione concessa" else "Da concedere") { permissions() }
             if (Build.VERSION.SDK_INT >= 29 && location) {
@@ -186,7 +202,7 @@ private fun ServerScreen(onChange: () -> Unit) {
 
 /** Barra in basso con la panoramica e la seconda pagina. */
 @Composable
-private fun Tabs(second: String, tab: Int, onTab: (Int) -> Unit, content: @Composable () -> Unit) {
+private fun Tabs(second: String, tab: Int, onTab: (Int) -> Unit, camera: Boolean = false, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         androidx.compose.foundation.layout.Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
             key(tab) { content() }
@@ -194,6 +210,7 @@ private fun Tabs(second: String, tab: Int, onTab: (Int) -> Unit, content: @Compo
         NavigationBar {
             NavigationBarItem(tab == 0, { onTab(0) }, { Icon(Icons.Outlined.Dashboard, null) }, label = { Text("Panoramica") })
             NavigationBarItem(tab == 1, { onTab(1) }, { Icon(Icons.Outlined.Tune, null) }, label = { Text(second) })
+            if (camera) NavigationBarItem(tab == 2, { onTab(2) }, { Icon(Icons.Outlined.PhotoCamera, null) }, label = { Text("Camera") })
         }
     }
 }
@@ -224,8 +241,8 @@ private fun ClientScreen(onChange: () -> Unit) {
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
-    Tabs("Comandi e dettagli", tab, { tab = it }) {
-    MLSettingsScaffold(if (tab == 0 && connected) "Panoramica" else "Controlla", onBack = null) {
+    Tabs("Comandi e dettagli", tab, { tab = it }, camera = true) {
+    MLSettingsScaffold(if (!connected) "Controlla" else if (tab == 0) "Panoramica" else if (tab == 2) "Camera" else "Controlla", onBack = null) {
         if (!connected) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Indirizzo IP del telefono") }, singleLine = true)
@@ -242,7 +259,7 @@ private fun ClientScreen(onChange: () -> Unit) {
             }
         } else {
             if (status.isNotEmpty()) Text(status, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.error)
-            if (tab == 0) data?.let { Overview(it) } else {
+            if (tab == 0) data?.let { Overview(it) } else if (tab == 2) CameraView() else {
             MLGroup("Comandi") {
                 MLNavRow("File e pannello completo", "Si apre nel browser: trasferisci e gestisci i file") {
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://$host:$PORT")))

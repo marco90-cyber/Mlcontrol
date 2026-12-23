@@ -39,7 +39,8 @@ class WebServer(
     private val key: () -> String,
     private val info: () -> String,
     private val ring: (Boolean) -> Unit,
-    private val files: (Request) -> Response
+    private val files: (Request) -> Response,
+    private val camera: (Request) -> Response
 ) {
     private var socket: ServerSocket? = null
     private val pool = Executors.newFixedThreadPool(8)
@@ -118,6 +119,9 @@ class WebServer(
                     path == "/api/files" || path.startsWith("/api/files/") ->
                         runCatching { files(Request(method, path, query, input, length)) }
                             .getOrElse { Response.text(500, "Operazione non riuscita") }
+                    method == "GET" && path.startsWith("/api/camera/") ->
+                        runCatching { camera(Request(method, path, query, input, length)) }
+                            .getOrElse { Response.text(500, "Fotocamera non disponibile") }
                     else -> Response.text(404, "Non trovato")
                 }
                 reply(c, response)

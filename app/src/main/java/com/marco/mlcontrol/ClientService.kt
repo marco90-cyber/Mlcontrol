@@ -18,7 +18,9 @@ import java.util.concurrent.TimeUnit
 class BadKey : Exception("Chiave errata")
 
 /** Chiamata al telefono controllato. Va usata fuori dal thread principale. */
-fun call(ctx: Context, path: String, post: Boolean = false): String {
+fun call(ctx: Context, path: String, post: Boolean = false): String = callBytes(ctx, path, post).toString(Charsets.UTF_8)
+
+fun callBytes(ctx: Context, path: String, post: Boolean = false): ByteArray {
     val host = prefs(ctx).getString("host", "").orEmpty()
     val c = URL("http://$host:$PORT$path").openConnection() as HttpURLConnection
     try {
@@ -28,8 +30,10 @@ fun call(ctx: Context, path: String, post: Boolean = false): String {
         c.setRequestProperty("X-Key", prefs(ctx).getString("remoteKey", "").orEmpty())
         if (post) c.requestMethod = "POST"
         if (c.responseCode == 401) throw BadKey()
-        check(c.responseCode == 200) { "Errore ${c.responseCode}" }
-        return c.inputStream.bufferedReader().readText()
+        if (c.responseCode != 200) {
+            error(c.errorStream?.bufferedReader()?.readText()?.take(200) ?: "Errore ${c.responseCode}")
+        }
+        return c.inputStream.readBytes()
     } finally {
         c.disconnect()
     }

@@ -18,7 +18,7 @@ aside button{border:1px solid transparent;text-align:left;background:none}
 aside button.on{border-color:var(--line);background:var(--card);color:var(--accent)}
 main{flex:1;min-width:0;padding:28px;max-width:1100px}
 h1{margin:0;font-size:28px}.sub{color:var(--muted);margin:6px 0 20px}
-button,a.b,input{font:inherit;color:inherit;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-decoration:none}
+button,a.b,input,select{font:inherit;color:inherit;padding:9px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;text-decoration:none}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-bottom:14px}
@@ -48,7 +48,7 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <div id="app" hidden>
 <aside><b>MLControl</b>
 <button data-v="home" class="on">Panoramica</button><button data-v="info">Dettagli</button>
-<button data-v="apps">App</button><button data-v="files">File</button><button id="out">Esci</button></aside>
+<button data-v="apps">App</button><button data-v="files">File</button><button data-v="camera">Camera</button><button id="out">Esci</button></aside>
 <main><h1 id="title">Panoramica</h1><p class="sub"><span id="phone"></span> <span id="status"></span></p>
 <section id="home"><div class="bar"><button id="ring" class="primary">Fai suonare</button><button id="stop">Ferma</button>
 <a class="b" id="map" target="_blank" rel="noreferrer" hidden>Apri la mappa</a></div>
@@ -64,6 +64,8 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <p id="progress"></p>
 <div id="drop"><table><thead><tr><th>Nome</th><th class="hide">Dimensione</th><th class="hide">Modificato</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
 <p class="muted">Trascina qui i file per caricarli. Le cartelle si scaricano in zip.</p></section>
+<section id="camera" hidden><div class="bar"><select id="cams"></select><button id="watch" class="primary">Guarda</button></div>
+<p id="camstate" class="muted"></p><img id="view" alt="" style="max-width:100%;max-height:75vh;border-radius:12px" hidden></section>
 </main></div>
 <script>
 var el=function(i){return document.getElementById(i)};
@@ -82,7 +84,7 @@ function spark(series,fixed){
     var line=document.createElementNS(ns,'polyline');line.setAttribute('points',pts);line.setAttribute('style','fill:none;stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke');svg.appendChild(line)});
   return svg}
 function show(on){el('app').hidden=!on;el('login').hidden=on}
-function logout(msg){save('');show(false);el('bad').textContent=msg||''}
+function logout(msg){unwatch();save('');show(false);el('bad').textContent=msg||''}
 function api(method,url,body){return fetch(url,{method:method,headers:{'X-Key':key},body:body}).then(function(r){
   if(r.status===401){logout('Chiave errata');throw new Error('Chiave errata')}
   if(!r.ok)return r.text().then(function(t){throw new Error(t)});
@@ -130,10 +132,25 @@ function upload(list){
     var f=all[done];el('progress').textContent='Carico '+(done+1)+' di '+all.length+': '+f.name;
     api('PUT','/api/files'+q(join(dir,f.webkitRelativePath||f.name)),f).then(function(){done++;next()}).catch(fail)}
   next()}
-var names={home:'Panoramica',info:'Dettagli',apps:'App',files:'File'};
+var watching=0;
+function unwatch(){watching++;el('watch').textContent='Guarda';el('view').hidden=true}
+function frame(run){
+  if(run!==watching)return;
+  if(document.hidden){setTimeout(function(){frame(run)},1000);return}
+  api('GET','/api/camera/frame?id='+encodeURIComponent(el('cams').value)).then(function(r){return r.blob()}).then(function(b){
+    if(run!==watching)return;var img=el('view'),old=img.src;img.src=URL.createObjectURL(b);img.hidden=false;el('camstate').textContent='';
+    if(old.indexOf('blob:')===0)URL.revokeObjectURL(old);setTimeout(function(){frame(run)},200)
+  }).catch(function(e){if(run===watching){el('camstate').textContent=e.message;setTimeout(function(){frame(run)},2000)}})}
+function cameras(){el('camstate').textContent='';
+  api('GET','/api/camera/list').then(function(r){return r.json()}).then(function(list){el('cams').textContent='';
+    list.forEach(function(c){var o=node('option',c.name);o.value=c.id;el('cams').appendChild(o)})
+  }).catch(function(e){el('camstate').textContent=e.message})}
+el('watch').onclick=function(){if(el('watch').textContent==='Ferma'){unwatch();return}watching++;el('watch').textContent='Ferma';frame(watching)};
+el('cams').onchange=function(){if(el('watch').textContent==='Ferma'){watching++;frame(watching)}};
+var names={home:'Panoramica',info:'Dettagli',apps:'App',files:'File',camera:'Camera'};
 Array.prototype.forEach.call(document.querySelectorAll('[data-v]'),function(b){b.onclick=function(){
   Object.keys(names).forEach(function(v){el(v).hidden=v!==b.dataset.v;document.querySelector('[data-v='+v+']').className=v===b.dataset.v?'on':''});
-  el('title').textContent=names[b.dataset.v];if(b.dataset.v==='files')files()}});
+  el('title').textContent=names[b.dataset.v];if(b.dataset.v==='files')files();unwatch();if(b.dataset.v==='camera')cameras()}});
 el('login').onsubmit=function(e){e.preventDefault();save(el('key').value.trim().toLowerCase());el('bad').textContent='';load()};
 el('ring').onclick=function(){api('POST','/api/ring')};el('stop').onclick=function(){api('POST','/api/stop')};
 el('out').onclick=function(){logout()};

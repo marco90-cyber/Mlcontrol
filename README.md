@@ -13,6 +13,9 @@ Con **Avvio automatico** il server riparte dopo l'accensione (al primo sblocco).
 
 Con **Accesso ai file** (spento di base) puoi sfogliare, caricare, scaricare, rinominare ed eliminare.
 
+Con **Fotocamera da remoto** (spenta di base) puoi guardare dalle fotocamere; sul telefono compare una
+notifica mentre è in uso. Dopo un avvio automatico va prima aperta l'app.
+
 ## Licenza e crediti
 
 GPL-3.0 (vedi `LICENSE`). La gestione file è adattata da [Homedroid](https://github.com/sudiptacmd/homedroid)

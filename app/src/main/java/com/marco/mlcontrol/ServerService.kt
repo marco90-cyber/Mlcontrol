@@ -45,6 +45,7 @@ class ServerService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
     private var server: WebServer? = null
+    private var camera: Camera? = null
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
     private var player: MediaPlayer? = null
@@ -109,7 +110,10 @@ class ServerService : Service() {
         // all'accensione la posizione si può usare solo col permesso "Consenti sempre"
         val fromBoot = intent?.getBooleanExtra(FROM_BOOT, false) == true
         val place = if (fromBoot) hasBackgroundLocation(this) else hasLocation(this)
-        goForeground(place)
+        // la fotocamera si può attivare solo con l'app aperta, non all'accensione
+        val useCamera = !fromBoot && prefs(this).getBoolean("camera", false) && hasCamera(this)
+        goForeground(place, useCamera)
+        if (useCamera) camera?.ready = true
         if (server != null) {
             // app riaperta: aggiunge la posizione se all'accensione mancava
             if (place) watchLocation()
@@ -117,11 +121,14 @@ class ServerService : Service() {
         }
 
         val browser = FileBrowser(this)
+        val eye = Camera(this, ::showWatching).apply { ready = useCamera }
+        camera = eye
         val web = WebServer(
             { accessKey(this) },
             { snapshot(this).toString() },
             { on -> main.post { if (on) startRing() else stopRing() } },
-            browser::handle
+            browser::handle,
+            eye::handle
         )
         if (runCatching { web.start() }.isFailure) {
             web.stop()
@@ -137,10 +144,21 @@ class ServerService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun goForeground(withLocation: Boolean) {
+    private fun showWatching(on: Boolean) {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (on) nm.notify(3, notification(this, "Fotocamera", "Fotocamera in uso da remoto", "Qualcuno sta guardando con la tua chiave", high = true))
+        else nm.cancel(3)
+    }
+
+    private fun goForeground(withLocation: Boolean, withCamera: Boolean) {
         val note = notification(this, "Accesso remoto", "MLControl attivo", "Questo telefono è visibile con la chiave di accesso")
         if (Build.VERSION.SDK_INT >= 34) {
             var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (withLocation) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (withCamera) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            startForeground(1, note, type)
+        } else if (Build.VERSION.SDK_INT >= 30 && withCamera) {
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             if (withLocation) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             startForeground(1, note, type)
         } else startForeground(1, note)
@@ -211,6 +229,8 @@ class ServerService : Service() {
         main.removeCallbacks(sampler)
         server?.stop()
         server = null
+        camera?.release()
+        camera = null
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(listener) }
         wake?.takeIf { it.isHeld }?.release()
         wifi?.takeIf { it.isHeld }?.release()
