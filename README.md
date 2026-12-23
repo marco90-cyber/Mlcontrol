@@ -1,0 +1,13 @@
+# MLControl
+
+Controlla il tuo telefono Android da un altro telefono o dal browser del PC.
+
+- **Questo telefono**: accendi il server, concedi i permessi e leggi indirizzo e chiave.
+- **Controlla**: inserisci indirizzo e chiave sull'altro telefono.
+- **Dal PC**: apri `http://indirizzo:8765` e scrivi la chiave.
+
+Mostra batteria, memoria, rete, posizione, utilizzo delle app; fa suonare il telefono e invia avvisi
+(batteria scarica o carica, surriscaldamento, memoria quasi piena, cambio rete o posizione).
+
+Per ora funziona sulla rete di casa; il collegamento è in HTTP, da usare solo su reti di cui ti fidi
+(da fuori: Tailscale). Sul telefono controllato resta sempre una notifica visibile.
