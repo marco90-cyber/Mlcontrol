@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -20,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import kotlin.math.roundToInt
 
 private fun decode(bytes: ByteArray): Bitmap {
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Immagine non valida")
@@ -32,29 +35,48 @@ private fun decode(bytes: ByteArray): Bitmap {
     return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(angle) }, true)
 }
 
+private class Lens(val id: String, val name: String, val zoom: Float, val evMin: Int, val evMax: Int)
+
+@Composable
+private fun Control(label: String, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float) -> Unit) {
+    Text(label, style = MaterialTheme.typography.labelMedium)
+    Slider(value, change, valueRange = range)
+}
+
 /** Vista delle fotocamere dell'altro telefono: si ferma uscendo dalla scheda o dall'app. */
 @Composable
 fun CameraView() {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    var cameras by remember { mutableStateOf(listOf<Pair<String, String>>()) }
+    var cameras by remember { mutableStateOf(listOf<Lens>()) }
     var selected by remember { mutableStateOf<String?>(null) }
     var picture by remember { mutableStateOf<Bitmap?>(null) }
     var status by remember { mutableStateOf("") }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var exposure by remember { mutableFloatStateOf(0f) }
+    var saturation by remember { mutableFloatStateOf(1f) }
+    var contrast by remember { mutableFloatStateOf(1f) }
+    var rotation by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         runCatching { withContext(Dispatchers.IO) { JSONArray(call(ctx, "/api/camera/list")) } }
             .onSuccess { a ->
-                cameras = (0 until a.length()).map { a.getJSONObject(it).getString("id") to a.getJSONObject(it).getString("name") }
+                cameras = (0 until a.length()).map {
+                    val o = a.getJSONObject(it)
+                    Lens(o.getString("id"), o.getString("name"), o.optDouble("zoom", 1.0).toFloat(), o.optInt("evMin"), o.optInt("evMax"))
+                }
             }
             .onFailure { status = it.message ?: "Telefono non raggiungibile" }
     }
     LaunchedEffect(selected) {
         picture = null
+        zoom = 1f
+        exposure = 0f
         val id = selected ?: return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                runCatching { withContext(Dispatchers.IO) { decode(callBytes(ctx, "/api/camera/frame?id=$id")) } }
+                val path = "/api/camera/frame?id=$id&zoom=$zoom&ev=${exposure.roundToInt()}"
+                runCatching { withContext(Dispatchers.IO) { decode(callBytes(ctx, path)) } }
                     .onSuccess { picture = it; status = "" }
                     .onFailure { status = it.message ?: "Telefono non raggiungibile"; delay(2000) }
                 delay(200)
@@ -63,12 +85,41 @@ fun CameraView() {
     }
 
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        cameras.forEach { (id, name) ->
-            FilterChip(selected == id, { selected = if (selected == id) null else id }, { Text(name) })
+        cameras.forEach { lens ->
+            FilterChip(selected == lens.id, { selected = if (selected == lens.id) null else lens.id }, { Text(lens.name) })
         }
         if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.error)
-        picture?.let {
-            Image(it.asImageBitmap(), "Fotocamera", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+        val shown = remember(picture, rotation) {
+            picture?.let {
+                if (rotation == 0) it
+                else Bitmap.createBitmap(it, 0, 0, it.width, it.height, Matrix().apply { postRotate(rotation.toFloat()) }, true)
+            }
+        }
+        val colors = remember(saturation, contrast) {
+            val shift = (1 - contrast) * 128
+            val matrix = ColorMatrix(floatArrayOf(
+                contrast, 0f, 0f, 0f, shift,
+                0f, contrast, 0f, 0f, shift,
+                0f, 0f, contrast, 0f, shift,
+                0f, 0f, 0f, 1f, 0f
+            ))
+            matrix.timesAssign(ColorMatrix().apply { setToSaturation(saturation) })
+            ColorFilter.colorMatrix(matrix)
+        }
+        shown?.let {
+            Image(it.asImageBitmap(), "Fotocamera", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth, colorFilter = colors)
+        }
+        cameras.firstOrNull { it.id == selected }?.let { lens ->
+            if (lens.zoom > 1f) Control("Zoom ${"%.1f".format(zoom)}x", zoom, 1f..lens.zoom) { zoom = it }
+            if (lens.evMax > lens.evMin) {
+                Control("Esposizione ${exposure.roundToInt()}", exposure, lens.evMin.toFloat()..lens.evMax.toFloat()) { exposure = it }
+            }
+            Control("Saturazione", saturation, 0f..2f) { saturation = it }
+            Control("Contrasto", contrast, 0.5f..2f) { contrast = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ rotation = (rotation + 90) % 360 }) { Text("Ruota") }
+                OutlinedButton({ zoom = 1f; exposure = 0f; saturation = 1f; contrast = 1f; rotation = 0 }) { Text("Ripristina") }
+            }
         }
     }
 }

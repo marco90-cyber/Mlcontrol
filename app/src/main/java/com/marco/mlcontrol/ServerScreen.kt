@@ -105,6 +105,16 @@ private fun ServerScreen() {
         ) else ask.launch(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE))
     }
 
+    var setup by rememberSaveable { mutableStateOf(false) }
+    if (setup) SetupDialog {
+        setup = false
+        files = prefs(ctx).getBoolean("files", false)
+        camera = prefs(ctx).getBoolean("camera", false)
+        mic = prefs(ctx).getBoolean("mic", false)
+        tick++
+        start()
+    }
+
     MLSettingsScaffold("Server", onBack = null) {
         HeroCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -112,7 +122,7 @@ private fun ServerScreen() {
                     Text(if (running) "Server attivo" else "Server spento", style = MaterialTheme.typography.headlineSmall)
                     Text(if (running) "Raggiungibile dal browser o dal client" else "Accendilo per collegarti")
                 }
-                Switch(running, { if (it) start() else stop() })
+                Switch(running, { if (!it) stop() else if (!prefs(ctx).getBoolean("setupDone", false)) setup = true else start() })
             }
             if (running) {
                 HorizontalDivider()
@@ -167,6 +177,7 @@ private fun ServerScreen() {
         }
         MLGroup("Registro accessi") { LogRows(remember(tick) { AccessLog.all(ctx) }) }
         MLGroup("Permessi") {
+            MLNavRow("Concedi tutti i permessi", "Le richieste arrivano una dopo l'altra") { setup = true }
             MLNavRow("Aggiornamento da remoto", if (remember(tick) { AppUpdate.canInstall(ctx) }) "Permesso concesso" else "Da concedere") {
                 AppUpdate.openInstallPermission(ctx)
             }

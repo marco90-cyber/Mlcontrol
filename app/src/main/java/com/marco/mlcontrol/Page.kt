@@ -65,7 +65,13 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <div id="drop"><table><thead><tr><th>Nome</th><th class="hide">Dimensione</th><th class="hide">Modificato</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
 <p class="muted">Trascina qui i file per caricarli. Le cartelle si scaricano in zip.</p></section>
 <section id="camera" hidden><div class="bar"><select id="cams"></select><button id="watch" class="primary">Guarda</button></div>
-<p id="camstate" class="muted"></p><img id="view" alt="" style="max-width:100%;max-height:75vh;border-radius:12px" hidden></section>
+<p id="camstate" class="muted"></p><canvas id="view" style="max-width:100%;max-height:75vh;border-radius:12px" hidden></canvas>
+<div class="card" id="camtools">
+<div class="row"><span>Zoom</span><input type="range" id="zoom" min="1" max="1" step="0.1" value="1"></div>
+<div class="row"><span>Esposizione</span><input type="range" id="ev" min="0" max="0" value="0"></div>
+<div class="row"><span>Saturazione</span><input type="range" id="sat" min="0" max="2" step="0.05" value="1"></div>
+<div class="row"><span>Contrasto</span><input type="range" id="con" min="0.5" max="2" step="0.05" value="1"></div>
+<div class="bar"><button id="rot">Ruota</button><button id="reset">Ripristina</button></div></div></section>
 <section id="cmd" hidden><p id="cmdstate" class="muted"></p>
 <div class="bar"><button id="torch">Accendi torcia</button><button id="vibrate">Vibra</button></div>
 <div class="card" id="volumes"></div>
@@ -145,16 +151,24 @@ function unwatch(){watching++;el('watch').textContent='Guarda';el('view').hidden
 function frame(run){
   if(run!==watching)return;
   if(document.hidden){setTimeout(function(){frame(run)},1000);return}
-  api('GET','/api/camera/frame?id='+encodeURIComponent(el('cams').value)).then(function(r){return r.blob()}).then(function(b){
-    if(run!==watching)return;var img=el('view'),old=img.src;img.src=URL.createObjectURL(b);img.hidden=false;el('camstate').textContent='';
-    if(old.indexOf('blob:')===0)URL.revokeObjectURL(old);setTimeout(function(){frame(run)},200)
+  api('GET','/api/camera/frame?id='+encodeURIComponent(el('cams').value)+'&zoom='+el('zoom').value+'&ev='+el('ev').value).then(function(r){return r.blob()}).then(createImageBitmap).then(function(pic){
+    if(run!==watching)return;draw(pic);el('view').hidden=false;el('camstate').textContent='';setTimeout(function(){frame(run)},200)
   }).catch(function(e){if(run===watching){el('camstate').textContent=e.message;setTimeout(function(){frame(run)},2000)}})}
+var turn=0,lenses=[],last=null;
+function draw(pic){var c=el('view'),side=turn%180!==0;last=pic;c.width=side?pic.height:pic.width;c.height=side?pic.width:pic.height;
+  var g=c.getContext('2d');g.translate(c.width/2,c.height/2);g.rotate(turn*Math.PI/180);g.drawImage(pic,-pic.width/2,-pic.height/2);colors()}
+function colors(){el('view').style.filter='saturate('+el('sat').value+') contrast('+el('con').value+')'}
+function lens(){var l=lenses.filter(function(x){return x.id===el('cams').value})[0]||{};
+  el('zoom').max=l.zoom||1;el('zoom').value=1;el('ev').min=l.evMin||0;el('ev').max=l.evMax||0;el('ev').value=0}
+el('sat').oninput=colors;el('con').oninput=colors;
+el('rot').onclick=function(){turn=(turn+90)%360;if(last)draw(last)};
+el('reset').onclick=function(){turn=0;el('sat').value=1;el('con').value=1;lens();colors();if(last)draw(last)};
 function cameras(){el('camstate').textContent='';
   api('GET','/api/camera/list').then(function(r){return r.json()}).then(function(list){el('cams').textContent='';
-    list.forEach(function(c){var o=node('option',c.name);o.value=c.id;el('cams').appendChild(o)})
+    list.forEach(function(c){var o=node('option',c.name);o.value=c.id;el('cams').appendChild(o)});lenses=list;lens()
   }).catch(function(e){el('camstate').textContent=e.message})}
 el('watch').onclick=function(){if(el('watch').textContent==='Ferma'){unwatch();return}watching++;el('watch').textContent='Ferma';frame(watching)};
-el('cams').onchange=function(){if(el('watch').textContent==='Ferma'){watching++;frame(watching)}};
+el('cams').onchange=function(){lens();if(el('watch').textContent==='Ferma'){watching++;frame(watching)}};
 var audio=null,abort=null,torchOn=false;
 function cmdfail(e){el('cmdstate').textContent=e.message}
 function post(url){return api('POST',url).then(function(){el('cmdstate').textContent='Fatto';commands()}).catch(cmdfail)}

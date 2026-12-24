@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.marco.mltheme.MLGroup
-import com.marco.mltheme.MLNavRow
 import com.marco.mltheme.MLSettingsScaffold
 import com.marco.mltheme.MLSwitchRow
 import kotlinx.coroutines.Dispatchers
@@ -29,16 +28,17 @@ import org.json.JSONObject
 fun ClientHome(choose: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var host by remember { mutableStateOf(prefs(ctx).getString("host", "").orEmpty()) }
-    var key by remember { mutableStateOf(prefs(ctx).getString("remoteKey", "").orEmpty()) }
-    var connected by remember { mutableStateOf(host.isNotEmpty()) }
+    var current by remember { Servers.all(ctx); mutableStateOf(Servers.current(ctx)) }
+    val connected = current != null
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var status by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(if (connected) 0 else 1) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
-    LaunchedEffect(connected) {
-        while (connected) {
+    LaunchedEffect(current) {
+        data = null
+        status = ""
+        while (current != null) {
             runCatching { withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/info")) } }
                 .onSuccess { data = it; status = "" }
                 .onFailure { status = if (it is BadKey) "Chiave errata" else "Telefono non raggiungibile" }
@@ -52,6 +52,11 @@ fun ClientHome(choose: (String) -> Unit) {
         }
     }
     fun open(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    fun select(server: Server?) {
+        if (server?.id != current?.id) ctx.stopService(Intent(ctx, ClientService::class.java))
+        Servers.select(ctx, server)
+        current = server
+    }
 
     @Composable
     fun Problem() {
@@ -62,7 +67,7 @@ fun ClientHome(choose: (String) -> Unit) {
     fun NotConnected() {
         HeroCard {
             Text("Nessun telefono collegato", style = MaterialTheme.typography.titleLarge)
-            Text("Inserisci indirizzo e chiave nella scheda Controllo.")
+            Text("Scegli o aggiungi un telefono nella scheda Controllo.")
             Button(onClick = { tab = 1 }) { Text("Collega") }
         }
     }
@@ -78,23 +83,8 @@ fun ClientHome(choose: (String) -> Unit) {
             2 -> MLSettingsScaffold("Camera", onBack = null) { if (!connected) NotConnected() else CameraView() }
             3 -> SettingsScreen("client", choose, null)
             else -> MLSettingsScaffold("Controllo", onBack = null) {
-                if (!connected) {
-                    HeroCard {
-                        Text("Collega un telefono", style = MaterialTheme.typography.titleLarge)
-                        OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Indirizzo IP") }, singleLine = true)
-                        OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Chiave di accesso") }, singleLine = true)
-                        Button(
-                            onClick = {
-                                host = host.trim().removePrefix("http://").substringBefore("/").substringBefore(":")
-                                prefs(ctx).edit().putString("host", host).putString("remoteKey", key.trim().lowercase())
-                                    .remove("seen").apply()
-                                connected = host.isNotEmpty()
-                                if (connected) tab = 0
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Collega") }
-                    }
-                } else {
+                ServerList(current?.id ?: 0) { select(it) }
+                if (connected) key(current) {
                     Problem()
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -102,14 +92,14 @@ fun ClientHome(choose: (String) -> Unit) {
                             ActionTile("Ferma", Icons.Outlined.NotificationsOff, Modifier.weight(1f)) { send("/api/stop") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ActionTile("File e pannello", Icons.Outlined.Folder, Modifier.weight(1f)) { open("http://$host:$PORT") }
+                            ActionTile("File e pannello", Icons.Outlined.Folder, Modifier.weight(1f)) { open("http://${prefs(ctx).getString("host", "")}:$PORT") }
                             val map = data?.optString("map").orEmpty()
                             ActionTile("Mappa", Icons.Outlined.Map, Modifier.weight(1f)) {
                                 if (map.isNotEmpty()) open(map) else status = "Posizione non ancora disponibile"
                             }
                         }
                     }
-                    RemoteControls(host)
+                    RemoteControls()
                     MLGroup("Avvisi") {
                         MLSwitchRow("Ricevi gli avvisi", "Notifiche dal telefono controllato", ClientService.running.value) { on ->
                             val service = Intent(ctx, ClientService::class.java)
@@ -137,14 +127,6 @@ fun ClientHome(choose: (String) -> Unit) {
                                     }
                                 }
                             }
-                        }
-                    }
-                    MLGroup("Collegamento") {
-                        MLNavRow("Cambia indirizzo o chiave", host) {
-                            ctx.stopService(Intent(ctx, ClientService::class.java))
-                            connected = false
-                            data = null
-                            status = ""
                         }
                     }
                 }

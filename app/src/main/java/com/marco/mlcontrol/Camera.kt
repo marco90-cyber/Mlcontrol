@@ -4,12 +4,14 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.ImageFormat
+import android.graphics.Rect
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.media.ImageReader
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
@@ -27,6 +29,10 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
     private var device: CameraDevice? = null
     private var reader: ImageReader? = null
     private var current: String? = null
+    private var capture: CameraCaptureSession? = null
+    private var builder: CaptureRequest.Builder? = null
+    private var zoom = 1f
+    private var exposure = 0
     private var session = 0
     @Volatile private var latest: ByteArray? = null
     @Volatile private var asked = 0L
@@ -50,6 +56,7 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
             "/api/camera/frame" -> {
                 val id = r.query["id"].orEmpty()
                 if (id !in manager.cameraIdList) return Response.text(404, "Fotocamera non trovata")
+                adjust(r.query["zoom"]?.toFloatOrNull() ?: 1f, r.query["ev"]?.toIntOrNull() ?: 0)
                 val jpeg = frame(id) ?: return Response.text(503, "Fotocamera non disponibile")
                 Response(200, "image/jpeg", emptyMap(), jpeg)
             }
@@ -65,9 +72,48 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
                 CameraCharacteristics.LENS_FACING_FRONT -> "Anteriore"
                 else -> "Esterna"
             }
-            JSONObject().put("id", id).put("name", "$name ($id)")
+            val info = manager.getCameraCharacteristics(id)
+            val ev = info.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+            JSONObject().put("id", id).put("name", "$name ($id)").put("zoom", maxZoom(info).toDouble())
+                .put("evMin", ev?.lower ?: 0).put("evMax", ev?.upper ?: 0)
         }
         return JSONArray(cameras).toString()
+    }
+
+    private fun maxZoom(info: CameraCharacteristics): Float = maxOf(
+        1f,
+        if (Build.VERSION.SDK_INT >= 30) info.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.upper ?: 1f
+        else info.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
+    )
+
+    /** Mette zoom ed esposizione scelti nella richiesta di scatto. */
+    private fun tune(info: CameraCharacteristics, request: CaptureRequest.Builder) {
+        val z = zoom.coerceIn(1f, maxZoom(info))
+        if (Build.VERSION.SDK_INT >= 30) request.set(CaptureRequest.CONTROL_ZOOM_RATIO, z)
+        else info.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)?.let { area ->
+            val w = (area.width() / z).toInt()
+            val h = (area.height() / z).toInt()
+            val x = (area.width() - w) / 2
+            val y = (area.height() - h) / 2
+            request.set(CaptureRequest.SCALER_CROP_REGION, Rect(x, y, x + w, y + h))
+        }
+        info.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)?.let {
+            request.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposure.coerceIn(it.lower, it.upper))
+        }
+    }
+
+    @Synchronized
+    private fun adjust(newZoom: Float, newExposure: Int) {
+        if (newZoom == zoom && newExposure == exposure) return
+        zoom = newZoom
+        exposure = newExposure
+        val request = builder ?: return
+        val session = capture ?: return
+        val id = current ?: return
+        runCatching {
+            tune(manager.getCameraCharacteristics(id), request)
+            session.setRepeatingRequest(request.build(), null, handler)
+        }
     }
 
     private fun frame(id: String): ByteArray? {
@@ -112,10 +158,16 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
                                 addTarget(images.surface)
                                 set(CaptureRequest.JPEG_QUALITY, 70.toByte())
                                 set(CaptureRequest.JPEG_ORIENTATION, info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0)
-                            }.build()
+                                tune(info, this)
+                            }
+                            builder = request
                             camera.createCaptureSession(listOf(images.surface), object : CameraCaptureSession.StateCallback() {
                                 override fun onConfigured(s: CameraCaptureSession) {
-                                    runCatching { s.setRepeatingRequest(request, null, handler) }
+                                    synchronized(this@Camera) {
+                                        if (mine != session) return
+                                        capture = s
+                                        runCatching { s.setRepeatingRequest(request.build(), null, handler) }
+                                    }
                                 }
                                 override fun onConfigureFailed(s: CameraCaptureSession) = close()
                             }, handler)
@@ -136,6 +188,8 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
         runCatching { device?.close() }
         runCatching { reader?.close() }
         device = null
+        capture = null
+        builder = null
         reader = null
         latest = null
         if (current != null) watching(false)

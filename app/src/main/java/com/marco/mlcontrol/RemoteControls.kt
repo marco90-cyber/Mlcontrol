@@ -1,5 +1,6 @@
 package com.marco.mlcontrol
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -26,8 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -47,13 +46,10 @@ fun LogRows(log: JSONArray) {
 }
 
 /** Riproduce l'audio del telefono controllato finché la coroutine è attiva. */
-private suspend fun listen(host: String, key: String) = withContext(Dispatchers.IO) {
-    val c = URL("http://$host:$PORT/api/mic").openConnection() as HttpURLConnection
+private suspend fun listen(ctx: Context) = withContext(Dispatchers.IO) {
+    val c = openServer(ctx, "/api/mic")
     var track: AudioTrack? = null
     try {
-        c.connectTimeout = 5000
-        c.readTimeout = 10000
-        c.setRequestProperty("X-Key", key)
         if (c.responseCode != 200) error(c.errorStream?.bufferedReader()?.readText() ?: "Errore ${c.responseCode}")
         val format = AudioFormat.Builder().setSampleRate(MIC_RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
@@ -81,7 +77,7 @@ private suspend fun listen(host: String, key: String) = withContext(Dispatchers.
 }
 
 @Composable
-fun RemoteControls(host: String) {
+fun RemoteControls() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
@@ -110,7 +106,7 @@ fun RemoteControls(host: String) {
     LaunchedEffect(listening) {
         if (!listening) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            runCatching { listen(host, prefs(ctx).getString("remoteKey", "").orEmpty()) }
+            runCatching { listen(ctx) }
                 .onFailure { if (isActive) problem = it.message ?: "Ascolto interrotto" }
             listening = false
         }

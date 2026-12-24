@@ -26,6 +26,12 @@ Il **microfono dal vivo** è spento di base e mostra una notifica mentre è in a
 Da Android 12, dalla pagina web (Comandi) o dall'altro telefono (Controllo) si può aggiornare
 MLControl senza toccare il telefono. Sul telefono serve una volta sola il permesso di installare app.
 
+## Più telefoni, camera, permessi
+
+- Dal client si salvano più telefoni, ognuno con indirizzo di casa e Tailscale.
+- Camera: zoom, esposizione, saturazione, contrasto e rotazione.
+- Alla prima accensione del server i permessi vengono chiesti uno dopo l'altro.
+
 ## Aggiornamenti
 
 In Impostazioni l'app controlla le Release di GitHub, scarica la versione nuova e la installa.

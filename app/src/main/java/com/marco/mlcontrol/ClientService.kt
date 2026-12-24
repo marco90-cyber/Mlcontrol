@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.compose.runtime.mutableStateOf
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -21,14 +22,8 @@ class BadKey : Exception("Chiave errata")
 fun call(ctx: Context, path: String, post: Boolean = false): String = callBytes(ctx, path, post).toString(Charsets.UTF_8)
 
 fun callBytes(ctx: Context, path: String, post: Boolean = false): ByteArray {
-    val host = prefs(ctx).getString("host", "").orEmpty()
-    val c = URL("http://$host:$PORT$path").openConnection() as HttpURLConnection
+    val c = openServer(ctx, path, post)
     try {
-        c.connectTimeout = 5000
-        c.readTimeout = 10000
-        c.instanceFollowRedirects = false
-        c.setRequestProperty("X-Key", prefs(ctx).getString("remoteKey", "").orEmpty())
-        if (post) c.requestMethod = "POST"
         if (c.responseCode == 401) throw BadKey()
         if (c.responseCode != 200) {
             error(c.errorStream?.bufferedReader()?.readText()?.take(200) ?: "Errore ${c.responseCode}")
@@ -36,6 +31,29 @@ fun callBytes(ctx: Context, path: String, post: Boolean = false): ByteArray {
         return c.inputStream.readBytes()
     } finally {
         c.disconnect()
+    }
+}
+
+/** Si collega al telefono scelto; se un indirizzo non risponde prova l'altro (casa o Tailscale). */
+fun openServer(ctx: Context, path: String, post: Boolean = false): HttpURLConnection {
+    val p = prefs(ctx)
+    val host = p.getString("host", "").orEmpty()
+    val alt = p.getString("alt", "").orEmpty()
+    fun make(address: String) = (URL("http://$address:$PORT$path").openConnection() as HttpURLConnection).apply {
+        connectTimeout = 4000
+        readTimeout = 10000
+        instanceFollowRedirects = false
+        setRequestProperty("X-Key", p.getString("remoteKey", "").orEmpty())
+        if (post) requestMethod = "POST"
+    }
+    val first = make(host)
+    return try {
+        first.apply { connect() }
+    } catch (e: IOException) {
+        if (alt.isEmpty()) throw e
+        val second = make(alt).apply { connect() }
+        p.edit().putString("host", alt).putString("alt", host).apply()
+        second
     }
 }
 
