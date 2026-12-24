@@ -2,6 +2,7 @@ package com.marco.mlcontrol
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -39,6 +40,15 @@ fun ServerHome(choose: (String) -> Unit) {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var overview by remember { mutableStateOf<JSONObject?>(null) }
+    val page = rememberSaveable { mutableStateOf("") }
+    val shortcuts = serverShortcuts(ctx)
+    fun open(id: String) {
+        if (id == "update") AppUpdate.open(ctx)
+        else {
+            page.value = "functions"
+            tab = 1
+        }
+    }
     LaunchedEffect(tab) {
         while (tab != 2) {
             runCatching { withContext(Dispatchers.Default) { snapshot(ctx) } }.onSuccess { overview = it }
@@ -56,16 +66,24 @@ fun ServerHome(choose: (String) -> Unit) {
 
     Tabs(listOf("Panoramica" to Icons.Outlined.Dashboard, "Server" to Icons.Outlined.Dns, "Impostazioni" to Icons.Outlined.Settings), tab, { tab = it }) {
         when (tab) {
-            0 -> MLSettingsScaffold("Panoramica", onBack = null) { overview?.let { Overview(it) } }
-            1 -> ServerScreen(overview)
+            0 -> MLSettingsScaffold("Panoramica", onBack = null) {
+                CategoryGrid(overview, null, "", true, shortcuts, onStatus = null) { open(it) }
+                overview?.let { Overview(it) }
+            }
+            1 -> ServerScreen(overview, page)
             else -> SettingsScreen("server", choose, null)
         }
     }
 }
 
+private fun serverShortcuts(ctx: Context) = listOf(
+    Category("mic", "Microfono", "Ascolto da remoto", Icons.Outlined.Mic),
+    Category("update", "Aggiornamenti", "Cerca una nuova versione", Icons.Outlined.SystemUpdate, AppUpdate.installedName(ctx))
+)
+
 @SuppressLint("BatteryLife")
 @Composable
-private fun ServerScreen(overview: JSONObject?) {
+private fun ServerScreen(overview: JSONObject?, pageState: MutableState<String>) {
     val ctx = LocalContext.current
     var key by remember { mutableStateOf(accessKey(ctx)) }
     // permessi e indirizzi vengono riletti ogni due secondi, anche tornando dalle impostazioni
@@ -123,7 +141,7 @@ private fun ServerScreen(overview: JSONObject?) {
         start()
     }
 
-    var page by rememberSaveable { mutableStateOf("") }
+    var page by pageState
     BackHandler(page.isNotEmpty()) { page = "" }
     val categories = listOf(
         Category("functions", "Funzioni da remoto", "File, fotocamera e microfono", Icons.Outlined.Tune),
@@ -235,8 +253,14 @@ private fun ServerScreen(overview: JSONObject?) {
                 }
                     CategoryGrid(
                         overview, if (running) "Server attivo" else "Server spento",
-                        overview?.optJSONObject("status")?.optString("note").orEmpty(), running, categories, onStatus = null
-                    ) { page = it }
+                        overview?.optJSONObject("status")?.optString("note").orEmpty(), running, categories + serverShortcuts(ctx), onStatus = null
+                    ) {
+                        when (it) {
+                            "update" -> AppUpdate.open(ctx)
+                            "mic" -> page = "functions"
+                            else -> page = it
+                        }
+                    }
                 }
             }
         }

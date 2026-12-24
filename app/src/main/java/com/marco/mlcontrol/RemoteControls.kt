@@ -80,13 +80,10 @@ private suspend fun listen(ctx: Context) = withContext(Dispatchers.IO) {
 fun RemoteControls() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val owner = LocalLifecycleOwner.current
     var state by remember { mutableStateOf<JSONObject?>(null) }
     var problem by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var speak by remember { mutableStateOf(false) }
-    var listening by remember { mutableStateOf(false) }
-    var update by remember { mutableStateOf("Tocca per aggiornare MLControl sul telefono") }
     var tick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(tick) {
@@ -94,20 +91,7 @@ fun RemoteControls() {
             runCatching {
                 withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/cmd/state")) }
             }.onSuccess { state = it }
-            runCatching { withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/cmd/update")) } }.onSuccess {
-                val note = it.optString("message")
-                update = "Versione ${it.optString("version")}. " + note.ifEmpty { "Tocca per aggiornare" }
-            }
             delay(5000)
-        }
-    }
-    // l'ascolto si ferma uscendo dalla scheda o dall'app
-    LaunchedEffect(listening) {
-        if (!listening) return@LaunchedEffect
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            runCatching { listen(ctx) }
-                .onFailure { if (isActive) problem = it.message ?: "Ascolto interrotto" }
-            listening = false
         }
     }
     fun send(path: String) {
@@ -156,8 +140,53 @@ fun RemoteControls() {
             enabled = message.isNotBlank(), modifier = Modifier.fillMaxWidth()
         ) { Text("Invia") }
     }
-    MLGroup("Microfono") {
-        MLSwitchRow("Ascolta dal vivo", "Si ferma uscendo da questa scheda", listening) { problem = ""; listening = it }
+}
+
+@Composable
+fun MicControl() {
+    val ctx = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var problem by remember { mutableStateOf("") }
+    var listening by remember { mutableStateOf(false) }
+
+    // l'ascolto si ferma uscendo dalla pagina o dall'app
+    LaunchedEffect(listening) {
+        if (!listening) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            runCatching { listen(ctx) }.onFailure { if (isActive) problem = it.message ?: "Ascolto interrotto" }
+            listening = false
+        }
     }
-    MLGroup("App sul telefono") { MLNavRow("Aggiorna da remoto", update) { send("/api/cmd/update") } }
+    if (problem.isNotEmpty()) Text(problem, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
+    MLGroup("Microfono") {
+        MLSwitchRow("Ascolta dal vivo", "Si ferma uscendo da questa pagina", listening) { problem = ""; listening = it }
+    }
+}
+
+@Composable
+fun UpdateControl() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var remote by remember { mutableStateOf("Tocca per aggiornare MLControl sul telefono") }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/cmd/update")) } }.onSuccess {
+                val note = it.optString("message")
+                remote = "Versione ${it.optString("version")}. " + note.ifEmpty { "Tocca per aggiornare" }
+            }
+            delay(5000)
+        }
+    }
+    MLGroup("Telefono controllato") {
+        MLNavRow("Aggiorna da remoto", remote) {
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { call(ctx, "/api/cmd/update", post = true) } }
+                    .onFailure { remote = it.message ?: "Comando non riuscito" }
+            }
+        }
+    }
+    MLGroup("Questa app") {
+        MLNavRow("Cerca aggiornamenti", "Versione ${AppUpdate.installedName(ctx)}") { AppUpdate.open(ctx) }
+    }
 }

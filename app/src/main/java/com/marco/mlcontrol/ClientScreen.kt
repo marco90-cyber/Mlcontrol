@@ -113,12 +113,18 @@ fun ClientHome(choose: (String) -> Unit) {
         data?.optJSONArray("sections")?.let { InfoGroups(it) }
     }
 
+    val mic = Category("mic", "Microfono", "Ascolta dal vivo", Icons.Outlined.Mic)
+    val updates = Category(
+        "update", "Aggiornamenti", "Telefono controllato e questa app", Icons.Outlined.SystemUpdate,
+        AppUpdate.installedName(ctx)
+    )
     val categories = listOf(
         Category("net", "Network Center", "4G/5G, IP, ping, velocità, disconnessioni", Icons.Outlined.NetworkCheck),
         Category("files", "File Manager", "Cartelle, anteprime, spazio, download e upload", Icons.Outlined.Folder),
         Category("server", "Server Center", "Stato, riavvio, registri, diagnostica, avvisi", Icons.Outlined.Dns),
         Category("camera", "Camera", "Guarda dalle fotocamere", Icons.Outlined.PhotoCamera),
-        Category("cmd", "Comandi", "Suoneria, torcia, volume, messaggi, microfono", Icons.Outlined.SettingsRemote),
+        mic, updates,
+        Category("cmd", "Comandi", "Suoneria, torcia, volume, messaggi", Icons.Outlined.SettingsRemote),
         Category("info", "Dettagli e posizione", "Telefono, app, mappa e avvisi", Icons.Outlined.LocationOn)
     )
 
@@ -128,7 +134,11 @@ fun ClientHome(choose: (String) -> Unit) {
     ), tab, { tab = it; page = "" }) {
         when {
             tab == 0 -> MLSettingsScaffold("Panoramica", onBack = null) {
-                if (!connected) NotConnected() else { Problem(); data?.let { Overview(it) } }
+                if (!connected) NotConnected() else {
+                    Problem()
+                    CategoryGrid(data, null, "", true, listOf(mic, updates), onStatus = null) { page = it; tab = 1 }
+                    data?.let { Overview(it) }
+                }
             }
             tab == 2 -> SettingsScreen("client", choose, null)
             connected && page == "files" -> RemoteFiles { page = "" }
@@ -142,6 +152,8 @@ fun ClientHome(choose: (String) -> Unit) {
                         "server" -> CenterPage(api)
                         "camera" -> CameraView()
                         "cmd" -> Controls()
+                        "mic" -> MicControl()
+                        "update" -> UpdateControl()
                         else -> Details()
                     }
                 }

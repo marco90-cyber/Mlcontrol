@@ -88,19 +88,19 @@ fun Overview(data: JSONObject) {
     }
 }
 
-class Category(val id: String, val name: String, val note: String, val icon: ImageVector)
+class Category(val id: String, val name: String, val note: String, val icon: ImageVector, val value: String? = null)
 
 /** Le categorie con la stessa grafica della Panoramica: riquadro di stato e schede a due colonne. */
 @Composable
 fun CategoryGrid(
-    data: JSONObject?, title: String, note: String, ok: Boolean,
+    data: JSONObject?, title: String?, note: String, ok: Boolean,
     categories: List<Category>, onStatus: (() -> Unit)?, onOpen: (String) -> Unit
 ) {
     val p = palette()
     val tiles = data?.optJSONArray("tiles")?.objects().orEmpty().associateBy { it.getString("title") }
     val services = data?.optJSONArray("services")?.objects().orEmpty().associateBy { it.getString("name") }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
+        if (title != null) Surface(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                 .then(if (onStatus != null) Modifier.clickable(onClick = onStatus) else Modifier),
             RoundedCornerShape(24.dp), p.card, p.text
@@ -139,7 +139,7 @@ private fun CategoryTile(
     val state = when (c.id) {
         "server" -> services["Server web"]
         "camera" -> services["Fotocamera da remoto"]
-        "cmd" -> services["Microfono da remoto"]
+        "mic" -> services["Microfono da remoto"]
         "functions" -> services["Accesso ai file"]
         else -> null
     }?.optString("state")
@@ -150,7 +150,7 @@ private fun CategoryTile(
                 Text(c.name, Modifier.padding(start = 6.dp), fontSize = 12.sp)
             }
             Spacer(Modifier.height(10.dp))
-            val value = tile?.getString("value") ?: when {
+            val value = c.value ?: tile?.getString("value") ?: when {
                 c.id == "cmd" -> "Pronti"
                 c.id == "functions" -> "File: ${state ?: "-"}"
                 else -> state
