@@ -167,6 +167,21 @@ private fun ServerScreen(overview: JSONObject?, pageState: MutableState<String>)
         MLSettingsScaffold(title, onBack = if (page.isEmpty()) null else ({ page = "" })) {
             when (page) {
                 "functions" -> {
+                    var apps by remember(tick) { mutableStateOf(prefs(ctx).getBoolean("apps", false)) }
+                    var screen by remember(tick) { mutableStateOf(prefs(ctx).getBoolean("screen", false)) }
+                    MLGroup("Schermo e app") {
+                        MLSwitchRow("Schermo da remoto", "Vedere e toccare lo schermo; una notifica avvisa", screen) {
+                            screen = it
+                            prefs(ctx).edit().putBoolean("screen", it).apply()
+                        }
+                        if (screen) MLNavRow("Accessibilità", if (remember(tick) { ScreenService.enabled(ctx) }) "Attiva" else "Da attivare") {
+                            ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                        MLSwitchRow("Gestione app", "Aprire, installare e disinstallare da remoto", apps) {
+                            apps = it
+                            prefs(ctx).edit().putBoolean("apps", it).apply()
+                        }
+                    }
                 MLGroup("File") {
                     MLSwitchRow("Accesso ai file", "Sfoglia, carica, scarica ed elimina da remoto", files) {
                         files = it

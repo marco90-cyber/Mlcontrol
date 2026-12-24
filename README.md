@@ -38,6 +38,12 @@ Network Center (rete mobile e Wi-Fi, indirizzi, USB e tethering, ping, test, vel
 disconnessioni), File Manager con anteprime e analisi dello spazio, Server Center (stato, riavvio
 del servizio, registri, rapporto, avvisi), Camera (anche con fuoco manuale), Comandi.
 
+## Sorveglianza, schermo e app
+
+- Sorveglianza: avviso se la fotocamera vede movimento o il microfono sente rumore.
+- Schermo da remoto con il servizio di Accessibilità (Android 11+).
+- App: apri, installa, disinstalla; per cache e dati apre la pagina di sistema.
+
 ## Aggiornamenti
 
 In Impostazioni l'app controlla le Release di GitHub, scarica la versione nuova e la installa.

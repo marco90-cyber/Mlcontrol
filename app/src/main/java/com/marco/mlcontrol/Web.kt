@@ -135,7 +135,7 @@ class WebServer(
                         runCatching { commands(Request(method, path, query, input, length)) }
                             .getOrElse { Response.text(500, "Comando non riuscito") }
                     method == "GET" && path == "/api/mic" -> mic()
-                    path.startsWith("/api/net") || path.startsWith("/api/server") ->
+                    listOf("/api/net", "/api/server", "/api/screen", "/api/apps", "/api/guard").any { path.startsWith(it) } ->
                         runCatching { extra(Request(method, path, query, input, length)) }
                             .getOrElse { Response.text(500, "Operazione non riuscita") }
                     method == "GET" && path == "/api/log" -> Response.json(log())

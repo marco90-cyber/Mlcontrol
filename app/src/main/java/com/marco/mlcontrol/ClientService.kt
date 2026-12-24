@@ -35,16 +35,17 @@ fun callBytes(ctx: Context, path: String, post: Boolean = false): ByteArray {
 }
 
 /** Si collega al telefono scelto; se un indirizzo non risponde prova l'altro (casa o Tailscale). */
-fun openServer(ctx: Context, path: String, post: Boolean = false): HttpURLConnection {
+fun openServer(ctx: Context, path: String, post: Boolean = false, setup: (HttpURLConnection) -> Unit = {}): HttpURLConnection {
     val p = prefs(ctx)
     val host = p.getString("host", "").orEmpty()
     val alt = p.getString("alt", "").orEmpty()
     fun make(address: String) = (URL("http://$address:$PORT$path").openConnection() as HttpURLConnection).apply {
         connectTimeout = 4000
-        readTimeout = if (path.startsWith("/api/net/") || path.startsWith("/api/files/space")) 60000 else 10000
+        readTimeout = if (listOf("/api/net/", "/api/files/space", "/api/apps").any { path.startsWith(it) }) 60000 else 10000
         instanceFollowRedirects = false
         setRequestProperty("X-Key", p.getString("remoteKey", "").orEmpty())
         if (post) requestMethod = "POST"
+        setup(this)
     }
     val first = make(host)
     return try {
@@ -73,7 +74,7 @@ class ClientService : Service() {
         else startForeground(2, note)
         if (timer == null) {
             timer = Executors.newSingleThreadScheduledExecutor().apply {
-                scheduleWithFixedDelay({ runCatching { poll() } }, 0, 30, TimeUnit.SECONDS)
+                scheduleWithFixedDelay({ runCatching { poll() } }, 0, 10, TimeUnit.SECONDS)
             }
         }
         running.value = true

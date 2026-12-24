@@ -124,6 +124,9 @@ fun ClientHome(choose: (String) -> Unit) {
         Category("server", "Server Center", "Stato, riavvio, registri, diagnostica, avvisi", Icons.Outlined.Dns),
         Category("camera", "Camera", "Guarda dalle fotocamere", Icons.Outlined.PhotoCamera),
         mic, updates,
+        Category("guard", "Sorveglianza", "Movimento e rumori, con avvisi", Icons.Outlined.Shield),
+        Category("screen", "Schermo", "Guarda e tocca il telefono", Icons.Outlined.Smartphone),
+        Category("apps", "App", "Aprire, installare, disinstallare, cache", Icons.Outlined.Android),
         Category("cmd", "Comandi", "Suoneria, torcia, volume, messaggi", Icons.Outlined.SettingsRemote),
         Category("info", "Dettagli e posizione", "Telefono, app, mappa e avvisi", Icons.Outlined.LocationOn)
     )
@@ -153,6 +156,9 @@ fun ClientHome(choose: (String) -> Unit) {
                         "camera" -> CameraView()
                         "cmd" -> Controls()
                         "mic" -> MicControl()
+                        "guard" -> GuardPage()
+                        "screen" -> ScreenPage()
+                        "apps" -> AppsPage { page = "screen" }
                         "update" -> UpdateControl()
                         else -> Details()
                     }

@@ -37,6 +37,17 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
     private var session = 0
     @Volatile private var latest: ByteArray? = null
     @Volatile private var asked = 0L
+    @Volatile private var viewed = 0L
+
+    /** Qualcuno ha guardato da remoto negli ultimi secondi. */
+    fun watched() = SystemClock.elapsedRealtime() - viewed < 5000
+
+    /** Un fotogramma per la sorveglianza, con le regolazioni di base. */
+    fun grab(id: String): ByteArray? {
+        if (id !in manager.cameraIdList) return null
+        adjust(1f, 0, -1f)
+        return frame(id)
+    }
 
     /** Il server ha il permesso di usare la fotocamera in questo momento. */
     @Volatile var ready = false
@@ -57,6 +68,7 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
             "/api/camera/frame" -> {
                 val id = r.query["id"].orEmpty()
                 if (id !in manager.cameraIdList) return Response.text(404, "Fotocamera non trovata")
+                viewed = SystemClock.elapsedRealtime()
                 adjust(r.query["zoom"]?.toFloatOrNull() ?: 1f, r.query["ev"]?.toIntOrNull() ?: 0, r.query["focus"]?.toFloatOrNull() ?: -1f)
                 val jpeg = frame(id) ?: return Response.text(503, "Fotocamera non disponibile")
                 Response(200, "image/jpeg", emptyMap(), jpeg)
@@ -65,7 +77,7 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
         }
     }
 
-    private fun list(): String {
+    fun list(): String {
         val cameras = manager.cameraIdList.map { id ->
             val facing = manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING)
             val name = when (facing) {

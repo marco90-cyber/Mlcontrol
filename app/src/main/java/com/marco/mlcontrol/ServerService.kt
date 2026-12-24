@@ -50,6 +50,7 @@ class ServerService : Service() {
     private var mic: Mic? = null
     private var commands: Commands? = null
     private var netWatch: NetWatch? = null
+    private var guard: Guard? = null
     private var useCamera = false
     private var useMic = false
     private var wake: PowerManager.WakeLock? = null
@@ -147,6 +148,7 @@ class ServerService : Service() {
         val eye = Camera(this, ::showWatching).apply { ready = useCamera }
         val ear = Mic(this, ::showListening).apply { ready = useMic }
         val remote = Commands(this)
+        val watchman = Guard(this, eye, ear)
         val web = WebServer(
             { accessKey(this) },
             { snapshot(this).toString() },
@@ -157,8 +159,13 @@ class ServerService : Service() {
             ear::handle,
             { AccessLog.all(this).toString() },
             { r ->
-                if (r.path.startsWith("/api/net")) Net.handle(this, r)
-                else Center.handle(this, r) { main.postDelayed({ restartServer() }, 1000) }
+                when {
+                    r.path.startsWith("/api/net") -> Net.handle(this, r)
+                    r.path.startsWith("/api/screen") -> ScreenApi.handle(this, r)
+                    r.path.startsWith("/api/apps") -> Apps.handle(this, r)
+                    r.path.startsWith("/api/guard") -> watchman.handle(r)
+                    else -> Center.handle(this, r) { main.postDelayed({ restartServer() }, 1000) }
+                }
             },
             { ip, method, path, query, ok -> AccessLog.request(this, ip, method, path, query, ok) }
         )
@@ -172,10 +179,13 @@ class ServerService : Service() {
         }
         server = web
         netWatch = NetWatch(this).apply { start() }
+        guard = watchman.apply { start() }
         return true
     }
 
     private fun stopServer() {
+        guard?.stop()
+        guard = null
         netWatch?.stop()
         netWatch = null
         server?.stop()

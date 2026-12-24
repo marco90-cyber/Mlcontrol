@@ -35,7 +35,11 @@ private fun items() = listOfNotNull(
         it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName)
     },
     Item("install", "Aggiornamento da remoto", "Permette a MLControl di aggiornarsi") { AppUpdate.canInstall(it) },
-    Item("overlay", "Riattivare camera e microfono", "Mostra sopra altre app") { Settings.canDrawOverlays(it) }
+    Item("overlay", "Riattivare camera e microfono", "Mostra sopra altre app") { Settings.canDrawOverlays(it) },
+    Item("apps", "Gestione app da remoto", "Aprire, installare e disinstallare") { prefs(it).getBoolean("apps", false) },
+    if (Build.VERSION.SDK_INT >= 30) Item("screen", "Schermo da remoto", "Accessibilità: attiva MLControl") {
+        ScreenService.enabled(it) && prefs(it).getBoolean("screen", false)
+    } else null
 )
 
 /** Tutte le richieste di permesso in fila: una dopo l'altra, senza cercarle. */
@@ -54,6 +58,8 @@ fun SetupDialog(done: () -> Unit) {
         listOf("camera", "mic", "files").forEach { id ->
             if (wants(id) && all.first { it.id == id }.granted(ctx)) edit.putBoolean(id, true)
         }
+        if (wants("apps")) edit.putBoolean("apps", true)
+        if (wants("screen")) edit.putBoolean("screen", true)
         edit.apply()
         done()
     }
@@ -100,6 +106,7 @@ fun SetupDialog(done: () -> Unit) {
                 "overlay" -> if (!Settings.canDrawOverlays(ctx)) {
                     page.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, mine))
                 } else step++
+                "screen" -> if (!ScreenService.enabled(ctx)) page.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) else step++
                 else -> step++
             }
         }.onFailure { step++ }
@@ -128,7 +135,7 @@ fun SetupDialog(done: () -> Unit) {
         },
         confirmButton = {
             Button(onClick = {
-                queue = (listOf("runtime") + listOf("always", "files", "usage", "battery", "install", "overlay").filter { wants(it) }).joinToString(",")
+                queue = (listOf("runtime") + listOf("always", "files", "usage", "battery", "install", "overlay", "screen").filter { wants(it) }).joinToString(",")
                 step = 0
             }) { Text("Concedi") }
         },

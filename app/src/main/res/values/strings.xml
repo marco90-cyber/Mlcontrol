@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_service">Permette di vedere e toccare lo schermo di questo telefono da remoto, con la chiave di accesso di MLControl.</string>
+</resources>

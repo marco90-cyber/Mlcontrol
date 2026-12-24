@@ -17,6 +17,7 @@ fun hasMic(ctx: Context) = granted(ctx, Manifest.permission.RECORD_AUDIO)
 class Mic(private val ctx: Context, private val listening: (Boolean) -> Unit) {
     private val busy = AtomicBoolean(false)
     @Volatile var ready = false
+    val inUse get() = busy.get()
     @Volatile private var closed = false
 
     private fun allowed() = !closed && prefs(ctx).getBoolean("mic", false) && hasMic(ctx)

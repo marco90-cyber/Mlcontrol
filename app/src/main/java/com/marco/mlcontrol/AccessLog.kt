@@ -37,6 +37,13 @@ object AccessLog {
             "POST /api/server/restart" -> "Riavvio del servizio"
             "POST /api/server/alert" -> "Avvisi automatici cambiati"
             "GET /api/server/report" -> "Ha letto il rapporto"
+            "POST /api/screen/tap", "POST /api/screen/swipe" -> return
+            "POST /api/screen/wake" -> "Ha acceso lo schermo"
+            "GET /api/apps" -> "Ha visto le app"
+            "POST /api/apps/open" -> "Aperta l'app " + query["package"].orEmpty()
+            "POST /api/apps/uninstall" -> "Disinstallazione di " + query["package"].orEmpty()
+            "POST /api/apps/install" -> "Installazione di un'app"
+            "POST /api/guard/set" -> "Sorveglianza cambiata"
             "GET /api/mic" -> "Ascolto del microfono"
             "GET /api/camera/list" -> "Ha aperto la fotocamera"
             "GET /api/files/download" -> "Scaricato /$name"
