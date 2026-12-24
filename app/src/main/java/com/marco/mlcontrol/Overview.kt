@@ -3,6 +3,7 @@ package com.marco.mlcontrol
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +85,92 @@ fun Overview(data: JSONObject) {
             }
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+class Category(val id: String, val name: String, val note: String, val icon: ImageVector)
+
+/** Le categorie con la stessa grafica della Panoramica: riquadro di stato e schede a due colonne. */
+@Composable
+fun CategoryGrid(
+    data: JSONObject?, title: String, note: String, ok: Boolean,
+    categories: List<Category>, onStatus: (() -> Unit)?, onOpen: (String) -> Unit
+) {
+    val p = palette()
+    val tiles = data?.optJSONArray("tiles")?.objects().orEmpty().associateBy { it.getString("title") }
+    val services = data?.optJSONArray("services")?.objects().orEmpty().associateBy { it.getString("name") }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                .then(if (onStatus != null) Modifier.clickable(onClick = onStatus) else Modifier),
+            RoundedCornerShape(24.dp), p.card, p.text
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Dot(if (ok) p.accent else p.warn)
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(title, fontWeight = FontWeight.SemiBold)
+                    Text(note, color = p.muted, fontSize = 12.sp)
+                }
+                if (onStatus != null) Icon(Icons.Outlined.ChevronRight, null, tint = p.muted)
+            }
+        }
+        categories.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { CategoryTile(p, it, tiles, services, Modifier.weight(1f).fillMaxHeight()) { onOpen(it.id) } }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun CategoryTile(
+    p: Palette, c: Category, tiles: Map<String, JSONObject>, services: Map<String, JSONObject>,
+    modifier: Modifier, onClick: () -> Unit
+) {
+    // ogni scheda mostra, se c'è, il dato dal vivo che la riguarda
+    val tile = when (c.id) {
+        "net" -> tiles["Rete"]
+        "files" -> tiles["Memoria in uso"]
+        "info" -> tiles["Batteria"]
+        else -> null
+    }
+    val state = when (c.id) {
+        "server" -> services["Server web"]
+        "camera" -> services["Fotocamera da remoto"]
+        "cmd" -> services["Microfono da remoto"]
+        "functions" -> services["Accesso ai file"]
+        else -> null
+    }?.optString("state")
+    Surface(onClick, modifier, shape = RoundedCornerShape(24.dp), color = p.card, contentColor = p.text) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(c.icon, null, Modifier.size(16.dp), tint = p.muted)
+                Text(c.name, Modifier.padding(start = 6.dp), fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            val value = tile?.getString("value") ?: when {
+                c.id == "cmd" -> "Pronti"
+                c.id == "functions" -> "File: ${state ?: "-"}"
+                else -> state
+            }
+            if (value != null) {
+                Text(value, fontSize = if (value.length > 6) 20.sp else 28.sp, fontWeight = FontWeight.SemiBold)
+                val unit = tile?.optString("unit").orEmpty()
+                if (unit.isNotEmpty()) Text(unit, color = p.muted, fontSize = 12.sp)
+            } else Icon(c.icon, null, Modifier.size(32.dp), tint = p.accent)
+            Spacer(Modifier.height(10.dp))
+            val spark = tile?.optJSONArray("spark")
+            if (spark != null) Spark(p, spark, tile.optDouble("max", 0.0))
+            else if (tile != null) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(p.track)) {
+                    Spacer(Modifier.fillMaxHeight().fillMaxWidth(tile.optInt("percent") / 100f).clip(CircleShape).background(p.accent))
+                }
+            }
+            if (tile != null) Spacer(Modifier.height(10.dp))
+            Text(c.note, color = p.muted, fontSize = 11.sp, lineHeight = 14.sp)
+        }
     }
 }
 

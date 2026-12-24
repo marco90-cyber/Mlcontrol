@@ -40,7 +40,7 @@ fun ServerHome(choose: (String) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(tab) {
-        while (tab == 0) {
+        while (tab != 2) {
             runCatching { withContext(Dispatchers.Default) { snapshot(ctx) } }.onSuccess { overview = it }
             delay(5000)
         }
@@ -57,7 +57,7 @@ fun ServerHome(choose: (String) -> Unit) {
     Tabs(listOf("Panoramica" to Icons.Outlined.Dashboard, "Server" to Icons.Outlined.Dns, "Impostazioni" to Icons.Outlined.Settings), tab, { tab = it }) {
         when (tab) {
             0 -> MLSettingsScaffold("Panoramica", onBack = null) { overview?.let { Overview(it) } }
-            1 -> ServerScreen()
+            1 -> ServerScreen(overview)
             else -> SettingsScreen("server", choose, null)
         }
     }
@@ -65,7 +65,7 @@ fun ServerHome(choose: (String) -> Unit) {
 
 @SuppressLint("BatteryLife")
 @Composable
-private fun ServerScreen() {
+private fun ServerScreen(overview: JSONObject?) {
     val ctx = LocalContext.current
     var key by remember { mutableStateOf(accessKey(ctx)) }
     // permessi e indirizzi vengono riletti ogni due secondi, anche tornando dalle impostazioni
@@ -126,10 +126,10 @@ private fun ServerScreen() {
     var page by rememberSaveable { mutableStateOf("") }
     BackHandler(page.isNotEmpty()) { page = "" }
     val categories = listOf(
-        Triple("functions", "Funzioni da remoto", "File, fotocamera e microfono"),
-        Triple("permissions", "Permessi", "Cosa può fare MLControl"),
-        Triple("server", "Server Center", "Stato, riavvio, registri, diagnostica, avvisi"),
-        Triple("net", "Network Center", "4G/5G, IP, ping, velocità, disconnessioni")
+        Category("functions", "Funzioni da remoto", "File, fotocamera e microfono", Icons.Outlined.Tune),
+        Category("permissions", "Permessi", "Cosa può fare MLControl", Icons.Outlined.Security),
+        Category("server", "Server Center", "Stato, riavvio, registri, diagnostica, avvisi", Icons.Outlined.Dns),
+        Category("net", "Network Center", "4G/5G, IP, ping, velocità, disconnessioni", Icons.Outlined.NetworkCheck)
     )
     val api: Api = { path, post ->
         val request = Request(if (post) "POST" else "GET", path.substringBefore('?'),
@@ -145,7 +145,7 @@ private fun ServerScreen() {
     }
 
     androidx.compose.runtime.key(page) {
-        val title = categories.firstOrNull { it.first == page }?.second ?: "Server"
+        val title = categories.firstOrNull { it.id == page }?.name ?: "Server"
         MLSettingsScaffold(title, onBack = if (page.isEmpty()) null else ({ page = "" })) {
             when (page) {
                 "functions" -> {
@@ -233,9 +233,10 @@ private fun ServerScreen() {
                         }
                     }
                 }
-                    MLGroup("Categorie") {
-                        categories.forEach { (id, name, note) -> MLNavRow(name, note) { page = id } }
-                    }
+                    CategoryGrid(
+                        overview, if (running) "Server attivo" else "Server spento",
+                        overview?.optJSONObject("status")?.optString("note").orEmpty(), running, categories, onStatus = null
+                    ) { page = it }
                 }
             }
         }

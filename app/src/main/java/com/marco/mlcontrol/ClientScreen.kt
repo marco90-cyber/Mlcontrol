@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.marco.mltheme.MLGroup
-import com.marco.mltheme.MLNavRow
 import com.marco.mltheme.MLSettingsScaffold
 import com.marco.mltheme.MLSwitchRow
 import kotlinx.coroutines.Dispatchers
@@ -115,12 +114,12 @@ fun ClientHome(choose: (String) -> Unit) {
     }
 
     val categories = listOf(
-        Triple("net", "Network Center", "4G/5G, IP, ping, velocità, disconnessioni"),
-        Triple("files", "File Manager", "Cartelle, anteprime, spazio, download e upload"),
-        Triple("server", "Server Center", "Stato, riavvio, registri, diagnostica, avvisi"),
-        Triple("camera", "Camera", "Guarda dalle fotocamere"),
-        Triple("cmd", "Comandi", "Suoneria, torcia, volume, messaggi, microfono"),
-        Triple("info", "Dettagli e posizione", "Telefono, app, mappa e avvisi")
+        Category("net", "Network Center", "4G/5G, IP, ping, velocità, disconnessioni", Icons.Outlined.NetworkCheck),
+        Category("files", "File Manager", "Cartelle, anteprime, spazio, download e upload", Icons.Outlined.Folder),
+        Category("server", "Server Center", "Stato, riavvio, registri, diagnostica, avvisi", Icons.Outlined.Dns),
+        Category("camera", "Camera", "Guarda dalle fotocamere", Icons.Outlined.PhotoCamera),
+        Category("cmd", "Comandi", "Suoneria, torcia, volume, messaggi, microfono", Icons.Outlined.SettingsRemote),
+        Category("info", "Dettagli e posizione", "Telefono, app, mappa e avvisi", Icons.Outlined.LocationOn)
     )
 
     Tabs(listOf(
@@ -134,10 +133,11 @@ fun ClientHome(choose: (String) -> Unit) {
             tab == 2 -> SettingsScreen("client", choose, null)
             connected && page == "files" -> RemoteFiles { page = "" }
             connected && page.isNotEmpty() -> key(current, page) {
-                val title = categories.firstOrNull { it.first == page }?.second ?: "Categorie"
+                val title = categories.firstOrNull { it.id == page }?.name ?: "I miei telefoni"
                 MLSettingsScaffold(title, onBack = { page = "" }) {
                     Problem()
                     when (page) {
+                        "phones" -> ServerList(current?.id ?: 0) { select(it); page = "" }
                         "net" -> NetworkPage(api)
                         "server" -> CenterPage(api)
                         "camera" -> CameraView()
@@ -147,13 +147,11 @@ fun ClientHome(choose: (String) -> Unit) {
                 }
             }
             else -> MLSettingsScaffold("Categorie", onBack = null) {
-                ServerList(current?.id ?: 0) { select(it) }
-                if (connected) {
-                    Problem()
-                    MLGroup(current?.name.orEmpty()) {
-                        categories.forEach { (id, name, note) -> MLNavRow(name, note) { page = id } }
-                    }
-                }
+                if (!connected) ServerList(0) { select(it) }
+                else CategoryGrid(
+                    data, current?.name.orEmpty(), status.ifEmpty { "Collegato · tocca per cambiare telefono" },
+                    status.isEmpty(), categories, onStatus = { page = "phones" }
+                ) { page = it }
             }
         }
     }
