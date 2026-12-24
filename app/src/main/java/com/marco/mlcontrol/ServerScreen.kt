@@ -1,0 +1,169 @@
+package com.marco.mlcontrol
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.marco.mltheme.MLGroup
+import com.marco.mltheme.MLNavRow
+import com.marco.mltheme.MLSettingsScaffold
+import com.marco.mltheme.MLSwitchRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+@Composable
+fun ServerHome(choose: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var overview by remember { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(tab) {
+        while (tab == 0) {
+            runCatching { withContext(Dispatchers.Default) { snapshot(ctx) } }.onSuccess { overview = it }
+            delay(5000)
+        }
+    }
+    // se il server è partito da solo, aprendo l'app riprende posizione e fotocamera
+    val running = ServerService.running.value
+    LaunchedEffect(running) {
+        if (running) ctx.startForegroundService(Intent(ctx, ServerService::class.java))
+    }
+
+    Tabs(listOf("Panoramica" to Icons.Outlined.Dashboard, "Server" to Icons.Outlined.Dns, "Impostazioni" to Icons.Outlined.Settings), tab, { tab = it }) {
+        when (tab) {
+            0 -> MLSettingsScaffold("Panoramica", onBack = null) { overview?.let { Overview(it) } }
+            1 -> ServerScreen()
+            else -> SettingsScreen("server", choose, null)
+        }
+    }
+}
+
+@SuppressLint("BatteryLife")
+@Composable
+private fun ServerScreen() {
+    val ctx = LocalContext.current
+    var key by remember { mutableStateOf(accessKey(ctx)) }
+    // permessi e indirizzi vengono riletti ogni due secondi, anche tornando dalle impostazioni
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
+    val ips = remember(tick) { addresses() }
+    val location = remember(tick) { hasLocation(ctx) }
+    val usage = remember(tick) { hasUsageAccess(ctx) }
+    val unrestricted = remember(tick) {
+        ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+    }
+    val running = ServerService.running.value
+    val background = remember(tick) { hasBackgroundLocation(ctx) }
+    var autostart by remember { mutableStateOf(prefs(ctx).getBoolean("autostart", false)) }
+
+    fun start() = ctx.startForegroundService(Intent(ctx, ServerService::class.java))
+    fun stop() = ctx.stopService(Intent(ctx, ServerService::class.java))
+
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tick++ }
+    fun permissions() {
+        val list = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 33) list += Manifest.permission.POST_NOTIFICATIONS
+        ask.launch(list.toTypedArray())
+    }
+
+    val askAlways = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { tick++ }
+
+    var files by remember { mutableStateOf(prefs(ctx).getBoolean("files", false)) }
+    var camera by remember { mutableStateOf(prefs(ctx).getBoolean("camera", false)) }
+    val cameraAccess = remember(tick) { hasCamera(ctx) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        tick++
+        if (ServerService.running.value) start()
+    }
+    val fileAccess = remember(tick) { hasFileAccess(ctx) }
+    fun askFiles() {
+        if (Build.VERSION.SDK_INT >= 30) ctx.startActivity(
+            Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName))
+        ) else ask.launch(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE))
+    }
+
+    MLSettingsScaffold("Server", onBack = null) {
+        HeroCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (running) "Server attivo" else "Server spento", style = MaterialTheme.typography.headlineSmall)
+                    Text(if (running) "Raggiungibile dal browser o dal client" else "Accendilo per collegarti")
+                }
+                Switch(running, { if (it) start() else stop() })
+            }
+            if (running) {
+                HorizontalDivider()
+                Text("Indirizzo", style = MaterialTheme.typography.labelMedium)
+                if (ips.isEmpty()) Text("Nessuna rete")
+                SelectionContainer {
+                    Column { ips.forEach { Text("http://$it:$PORT", style = MaterialTheme.typography.titleMedium) } }
+                }
+                Text("Chiave di accesso", style = MaterialTheme.typography.labelMedium)
+                SelectionContainer { Text(key, style = MaterialTheme.typography.headlineMedium) }
+            }
+        }
+        MLGroup("Accesso") {
+            MLSwitchRow("Avvio automatico", "Riparte da solo dopo l'accensione del telefono", autostart) {
+                autostart = it
+                prefs(ctx).edit().putBoolean("autostart", it).apply()
+            }
+            if (running) {
+                MLNavRow("Cambia la chiave", "Chi usa la vecchia non entra più") { key = newKey(ctx) }
+            }
+            if (ServerService.ringing.value) {
+                MLNavRow("Ferma la suoneria") {
+                    ctx.startService(Intent(ctx, ServerService::class.java).setAction(ServerService.STOP_RING))
+                }
+            }
+        }
+        MLGroup("File") {
+            MLSwitchRow("Accesso ai file", "Sfoglia, carica, scarica ed elimina da remoto", files) {
+                files = it
+                prefs(ctx).edit().putBoolean("files", it).apply()
+                if (it && !fileAccess) askFiles()
+            }
+            if (files && !fileAccess) MLNavRow("Permesso per i file", "Da concedere") { askFiles() }
+        }
+        MLGroup("Fotocamera") {
+            MLSwitchRow("Fotocamera da remoto", "Guarda dalle fotocamere; una notifica avvisa mentre è in uso", camera) {
+                camera = it
+                prefs(ctx).edit().putBoolean("camera", it).apply()
+                if (it && !cameraAccess) askCamera.launch(Manifest.permission.CAMERA)
+                else if (running) start()
+            }
+            if (camera && !cameraAccess) MLNavRow("Permesso fotocamera", "Da concedere") { askCamera.launch(Manifest.permission.CAMERA) }
+        }
+        MLGroup("Permessi") {
+            MLNavRow("Posizione e notifiche", if (location) "Posizione concessa" else "Da concedere") { permissions() }
+            if (Build.VERSION.SDK_INT >= 29 && location) {
+                MLNavRow("Posizione sempre", if (background) "Concessa" else "Scegli \"Consenti sempre\": serve con l'avvio automatico") {
+                    askAlways.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                }
+            }
+            MLNavRow("Utilizzo delle app", if (usage) "Concesso" else "Da concedere") {
+                ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+            MLNavRow("Batteria senza limiti", if (unrestricted) "Attivo" else "Consigliato: evita che il server si fermi") {
+                ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
+            }
+        }
+        if (running) Text("Dopo aver cambiato i permessi, spegni e riaccendi il server.", Modifier.padding(20.dp))
+    }
+}

@@ -1,7 +1,6 @@
 // Schermata ripresa dalla "Overview" di Homedroid (GPL-3.0, https://github.com/sudiptacmd/homedroid).
 package com.marco.mlcontrol
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -17,7 +16,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,17 +25,14 @@ import org.json.JSONObject
 private class Palette(val card: Color, val line: Color, val text: Color, val muted: Color, val accent: Color, val warn: Color, val track: Color)
 
 @Composable
-private fun palette() =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Palette(
-        Color(0xFF161E1A), Color(0xFF2A3830), Color(0xFFE8F1EC), Color(0xFF92A89B), Color(0xFF6FDC9A), Color(0xFFF5C04E), Color(0xFF0A0F0C)
-    ) else Palette(
-        Color(0xFFFFFFFF), Color(0xFFD5E0D9), Color(0xFF16211B), Color(0xFF5D6F64), Color(0xFF1F9D5C), Color(0xFFB97D00), Color(0xFFE3EBE6)
-    )
+private fun palette() = MaterialTheme.colorScheme.let { c ->
+    Palette(c.surfaceContainerHigh, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.primary, c.tertiary, c.surfaceContainerLowest)
+}
 
 @Composable
 private fun Box(p: Palette, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier, RoundedCornerShape(12.dp), p.card, p.text, border = BorderStroke(1.dp, p.line)) {
-        Column(Modifier.padding(14.dp), content = content)
+    Surface(modifier, RoundedCornerShape(24.dp), p.card, p.text) {
+        Column(Modifier.padding(16.dp), content = content)
     }
 }
 

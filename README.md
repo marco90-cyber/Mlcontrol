@@ -16,6 +16,10 @@ Con **Accesso ai file** (spento di base) puoi sfogliare, caricare, scaricare, ri
 Con **Fotocamera da remoto** (spenta di base) puoi guardare dalle fotocamere; sul telefono compare una
 notifica mentre è in uso. Dopo un avvio automatico va prima aperta l'app.
 
+## Aggiornamenti
+
+In Impostazioni l'app controlla le Release di GitHub, scarica la versione nuova e la installa.
+
 ## Licenza e crediti
 
 GPL-3.0 (vedi `LICENSE`). La gestione file è adattata da [Homedroid](https://github.com/sudiptacmd/homedroid)
