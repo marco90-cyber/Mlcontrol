@@ -33,6 +33,7 @@ object AccessLog {
             "POST /api/cmd/vibrate" -> "Vibrazione"
             "POST /api/cmd/volume" -> "Volume cambiato"
             "POST /api/cmd/message" -> "Messaggio: " + query["text"].orEmpty().take(80)
+            "POST /api/cmd/update" -> "Aggiornamento dell'app"
             "GET /api/mic" -> "Ascolto del microfono"
             "GET /api/camera/list" -> "Ha aperto la fotocamera"
             "GET /api/files/download" -> "Scaricato /$name"

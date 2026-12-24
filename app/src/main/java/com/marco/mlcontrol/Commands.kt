@@ -48,6 +48,8 @@ class Commands(private val ctx: Context) {
         val op = r.method to r.path.removePrefix("/api/cmd/")
         return when (op) {
             "GET" to "state" -> Response.json(state())
+            "GET" to "update" -> Response.json(RemoteUpdate.status(ctx))
+            "POST" to "update" -> RemoteUpdate.start(ctx)?.let { Response.text(409, it) } ?: Response.text(200, "ok")
             "POST" to "torch" -> {
                 val id = flash() ?: return Response.text(404, "Nessun flash")
                 cameras.setTorchMode(id, r.query["on"] == "1")

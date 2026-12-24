@@ -71,6 +71,7 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <div class="card" id="volumes"></div>
 <div class="card"><h2>Messaggio sul telefono</h2><div class="bar"><input id="msg" style="flex:1;min-width:200px" maxlength="500">
 <label><input type="checkbox" id="speak"> leggi ad alta voce</label><button id="send" class="primary">Invia</button></div></div>
+<div class="card"><h2>App sul telefono</h2><button id="update">Aggiorna il telefono</button> <span class="muted" id="upstate"></span></div>
 <div class="card"><h2>Microfono</h2><button id="listen">Ascolta</button> <span class="muted" id="micstate"></span></div></section>
 <section id="log" hidden></section>
 </main></div>
@@ -163,6 +164,9 @@ function commands(){api('GET','/api/cmd/state').then(function(r){return r.json()
   s.volumes.forEach(function(v){var row=node('div',null,'row'),input=node('input');input.type='range';input.min=0;input.max=v.max;input.value=v.value;
     input.onchange=function(){post('/api/cmd/volume?stream='+v.id+'&value='+input.value)};
     row.appendChild(node('span',v.name));row.appendChild(input);box.appendChild(row)})}).catch(cmdfail)}
+function upstate(){return api('GET','/api/cmd/update').then(function(r){return r.json()}).then(function(u){
+  el('upstate').textContent='Versione '+u.version+'. '+u.message}).catch(function(){el('upstate').textContent='Telefono non raggiungibile: forse si sta riavviando…'})}
+el('update').onclick=function(){api('POST','/api/cmd/update').then(function(){var n=0,t=setInterval(function(){upstate();if(++n>60)clearInterval(t)},3000)}).catch(function(e){el('upstate').textContent=e.message})};
 function unlisten(){if(abort)abort.abort();abort=null;if(audio)audio.close();audio=null;el('listen').textContent='Ascolta'}
 function listen(){
   audio=new (window.AudioContext||window.webkitAudioContext)();abort=new AbortController();
@@ -191,7 +195,7 @@ el('listen').onclick=function(){if(audio)unlisten();else listen()};
 var names={home:'Panoramica',info:'Dettagli',apps:'App',files:'File',camera:'Camera',cmd:'Comandi',log:'Registro'};
 Array.prototype.forEach.call(document.querySelectorAll('[data-v]'),function(b){b.onclick=function(){
   Object.keys(names).forEach(function(v){el(v).hidden=v!==b.dataset.v;document.querySelector('[data-v='+v+']').className=v===b.dataset.v?'on':''});
-  el('title').textContent=names[b.dataset.v];if(b.dataset.v==='files')files();unwatch();unlisten();if(b.dataset.v==='camera')cameras();if(b.dataset.v==='cmd')commands();if(b.dataset.v==='log')history()}});
+  el('title').textContent=names[b.dataset.v];if(b.dataset.v==='files')files();unwatch();unlisten();if(b.dataset.v==='camera')cameras();if(b.dataset.v==='cmd'){commands();upstate()}if(b.dataset.v==='log')history()}});
 el('login').onsubmit=function(e){e.preventDefault();save(el('key').value.trim().toLowerCase());el('bad').textContent='';load()};
 el('ring').onclick=function(){api('POST','/api/ring')};el('stop').onclick=function(){api('POST','/api/stop')};
 el('out').onclick=function(){logout()};

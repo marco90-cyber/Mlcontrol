@@ -21,6 +21,11 @@ notifica mentre è in uso. Dopo un avvio automatico va prima aperta l'app.
 Torcia, vibrazione, volume, messaggi (anche letti ad alta voce) e registro degli accessi.
 Il **microfono dal vivo** è spento di base e mostra una notifica mentre è in ascolto.
 
+## Aggiornamento da remoto
+
+Da Android 12, dalla pagina web (Comandi) o dall'altro telefono (Controllo) si può aggiornare
+MLControl senza toccare il telefono. Sul telefono serve una volta sola il permesso di installare app.
+
 ## Aggiornamenti
 
 In Impostazioni l'app controlla le Release di GitHub, scarica la versione nuova e la installa.

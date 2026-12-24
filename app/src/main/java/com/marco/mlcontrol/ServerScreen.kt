@@ -167,6 +167,9 @@ private fun ServerScreen() {
         }
         MLGroup("Registro accessi") { LogRows(remember(tick) { AccessLog.all(ctx) }) }
         MLGroup("Permessi") {
+            MLNavRow("Aggiornamento da remoto", if (remember(tick) { AppUpdate.canInstall(ctx) }) "Permesso concesso" else "Da concedere") {
+                AppUpdate.openInstallPermission(ctx)
+            }
             MLNavRow("Posizione e notifiche", if (location) "Posizione concessa" else "Da concedere") { permissions() }
             if (Build.VERSION.SDK_INT >= 29 && location) {
                 MLNavRow("Posizione sempre", if (background) "Concessa" else "Scegli \"Consenti sempre\": serve con l'avvio automatico") {

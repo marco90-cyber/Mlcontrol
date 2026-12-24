@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.marco.mltheme.MLGroup
+import com.marco.mltheme.MLNavRow
 import com.marco.mltheme.MLSwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -90,6 +91,7 @@ fun RemoteControls(host: String) {
     var message by remember { mutableStateOf("") }
     var speak by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
+    var update by remember { mutableStateOf("Tocca per aggiornare MLControl sul telefono") }
     var tick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(tick) {
@@ -97,6 +99,10 @@ fun RemoteControls(host: String) {
             runCatching {
                 withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/cmd/state")) to JSONArray(call(ctx, "/api/log")) }
             }.onSuccess { state = it.first; log = it.second }
+            runCatching { withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/cmd/update")) } }.onSuccess {
+                val note = it.optString("message")
+                update = "Versione ${it.optString("version")}. " + note.ifEmpty { "Tocca per aggiornare" }
+            }
             delay(5000)
         }
     }
@@ -158,5 +164,6 @@ fun RemoteControls(host: String) {
     MLGroup("Microfono") {
         MLSwitchRow("Ascolta dal vivo", "Si ferma uscendo da questa scheda", listening) { problem = ""; listening = it }
     }
+    MLGroup("App sul telefono") { MLNavRow("Aggiorna da remoto", update) { send("/api/cmd/update") } }
     MLGroup("Registro accessi") { LogRows(log) }
 }
