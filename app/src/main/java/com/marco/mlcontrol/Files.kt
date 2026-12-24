@@ -44,6 +44,7 @@ class FileBrowser(private val ctx: Context) {
         return when (op) {
             "GET" to "" -> list(f)
             "GET" to "/download" -> download(f)
+            "GET" to "/space" -> space(base)
             "PUT" to "" -> upload(r, f)
             "POST" to "/mkdir" ->
                 if (f.exists()) Response.text(409, "Esiste già")
@@ -84,6 +85,37 @@ class FileBrowser(private val ctx: Context) {
                     .put("size", if (f.isDirectory) 0 else f.length()).put("modified", f.lastModified())
             }
         return Response.json(JSONObject().put("free", dir.usableSpace).put("entries", JSONArray(entries)).toString())
+    }
+
+    /** Spazio totale, per tipo di file e i file più grandi. */
+    private fun space(base: File): Response {
+        val kinds = linkedMapOf(
+            "Foto" to setOf("jpg", "jpeg", "png", "gif", "webp", "heic", "dng"),
+            "Video" to setOf("mp4", "mkv", "mov", "avi", "webm", "3gp"),
+            "Audio" to setOf("mp3", "m4a", "ogg", "opus", "flac", "wav", "aac"),
+            "Documenti" to setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "odt"),
+            "App e archivi" to setOf("apk", "xapk", "zip", "rar", "7z")
+        )
+        val sums = HashMap<String, Long>()
+        val biggest = java.util.PriorityQueue<Pair<Long, String>>(11, compareBy<Pair<Long, String>> { it.first })
+        Files.walkFileTree(base.toPath(), object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                val ext = file.fileName.toString().substringAfterLast('.', "").lowercase()
+                val kind = kinds.entries.firstOrNull { ext in it.value }?.key ?: "Altro"
+                sums[kind] = (sums[kind] ?: 0) + attrs.size()
+                biggest.add(attrs.size() to base.toPath().relativize(file).toString())
+                if (biggest.size > 10) biggest.poll()
+                return FileVisitResult.CONTINUE
+            }
+            override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
+            override fun postVisitDirectory(dir: Path, exc: IOException?) = FileVisitResult.CONTINUE
+        })
+        val (free, total) = storage()
+        val general = listOf("Totale" to bytesText(total), "Occupato" to bytesText(total - free), "Libero" to bytesText(free))
+        val types = (kinds.keys + "Altro").map { it to bytesText(sums[it] ?: 0) }
+        val top = biggest.sortedByDescending { it.first }.map { it.second to bytesText(it.first) }
+        val all = listOf(rows("Spazio", general), rows("Per tipo", types), rows("File più grandi", top))
+        return Response.json(JSONArray(all).toString())
     }
 
     private fun attachment(name: String) = mapOf(

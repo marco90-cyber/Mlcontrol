@@ -24,7 +24,7 @@ class Mic(private val ctx: Context, private val listening: (Boolean) -> Unit) {
     fun handle(): Response {
         if (!prefs(ctx).getBoolean("mic", false)) return Response.text(403, "Microfono spento sul telefono")
         if (!hasMic(ctx)) return Response.text(403, "Manca il permesso per il microfono sul telefono")
-        if (!ready) return Response.text(409, "Apri MLControl sul telefono per riattivare il microfono")
+        if (!wakeApp(ctx) { ready }) return Response.text(409, "Apri MLControl sul telefono per riattivare il microfono")
         if (busy.get()) return Response.text(409, "Qualcuno sta già ascoltando")
         return Response(200, "application/octet-stream", emptyMap(), null, ::stream)
     }

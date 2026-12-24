@@ -34,7 +34,8 @@ private fun items() = listOfNotNull(
     Item("battery", "Batteria senza limiti", "Il server non viene fermato") {
         it.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(it.packageName)
     },
-    Item("install", "Aggiornamento da remoto", "Permette a MLControl di aggiornarsi") { AppUpdate.canInstall(it) }
+    Item("install", "Aggiornamento da remoto", "Permette a MLControl di aggiornarsi") { AppUpdate.canInstall(it) },
+    Item("overlay", "Riattivare camera e microfono", "Mostra sopra altre app") { Settings.canDrawOverlays(it) }
 )
 
 /** Tutte le richieste di permesso in fila: una dopo l'altra, senza cercarle. */
@@ -96,6 +97,9 @@ fun SetupDialog(done: () -> Unit) {
                 "install" -> if (!AppUpdate.canInstall(ctx)) {
                     page.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, mine))
                 } else step++
+                "overlay" -> if (!Settings.canDrawOverlays(ctx)) {
+                    page.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, mine))
+                } else step++
                 else -> step++
             }
         }.onFailure { step++ }
@@ -124,7 +128,7 @@ fun SetupDialog(done: () -> Unit) {
         },
         confirmButton = {
             Button(onClick = {
-                queue = (listOf("runtime") + listOf("always", "files", "usage", "battery", "install").filter { wants(it) }).joinToString(",")
+                queue = (listOf("runtime") + listOf("always", "files", "usage", "battery", "install", "overlay").filter { wants(it) }).joinToString(",")
                 step = 0
             }) { Text("Concedi") }
         },

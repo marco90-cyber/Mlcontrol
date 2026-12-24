@@ -41,7 +41,7 @@ fun openServer(ctx: Context, path: String, post: Boolean = false): HttpURLConnec
     val alt = p.getString("alt", "").orEmpty()
     fun make(address: String) = (URL("http://$address:$PORT$path").openConnection() as HttpURLConnection).apply {
         connectTimeout = 4000
-        readTimeout = 10000
+        readTimeout = if (path.startsWith("/api/net/") || path.startsWith("/api/files/space")) 60000 else 10000
         instanceFollowRedirects = false
         setRequestProperty("X-Key", p.getString("remoteKey", "").orEmpty())
         if (post) requestMethod = "POST"

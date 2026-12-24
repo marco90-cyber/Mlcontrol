@@ -33,6 +33,7 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
     private var builder: CaptureRequest.Builder? = null
     private var zoom = 1f
     private var exposure = 0
+    private var focus = -1f // -1: automatico, 0..1: da lontano a vicino
     private var session = 0
     @Volatile private var latest: ByteArray? = null
     @Volatile private var asked = 0L
@@ -50,13 +51,13 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
     fun handle(r: Request): Response {
         if (!prefs(ctx).getBoolean("camera", false)) return Response.text(403, "Fotocamera spenta sul telefono")
         if (!hasCamera(ctx)) return Response.text(403, "Manca il permesso per la fotocamera sul telefono")
-        if (!ready) return Response.text(409, "Apri MLControl sul telefono per riattivare la fotocamera")
+        if (!wakeApp(ctx) { ready }) return Response.text(409, "Apri MLControl sul telefono per riattivare la fotocamera")
         return when (r.path) {
             "/api/camera/list" -> Response.json(list())
             "/api/camera/frame" -> {
                 val id = r.query["id"].orEmpty()
                 if (id !in manager.cameraIdList) return Response.text(404, "Fotocamera non trovata")
-                adjust(r.query["zoom"]?.toFloatOrNull() ?: 1f, r.query["ev"]?.toIntOrNull() ?: 0)
+                adjust(r.query["zoom"]?.toFloatOrNull() ?: 1f, r.query["ev"]?.toIntOrNull() ?: 0, r.query["focus"]?.toFloatOrNull() ?: -1f)
                 val jpeg = frame(id) ?: return Response.text(503, "Fotocamera non disponibile")
                 Response(200, "image/jpeg", emptyMap(), jpeg)
             }
@@ -76,6 +77,7 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
             val ev = info.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
             JSONObject().put("id", id).put("name", "$name ($id)").put("zoom", maxZoom(info).toDouble())
                 .put("evMin", ev?.lower ?: 0).put("evMax", ev?.upper ?: 0)
+                .put("focus", nearest(info) > 0f)
         }
         return JSONArray(cameras).toString()
     }
@@ -86,7 +88,10 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
         else info.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
     )
 
-    /** Mette zoom ed esposizione scelti nella richiesta di scatto. */
+    /** Distanza minima di messa a fuoco in diottrie; 0 se il fuoco è fisso. */
+    private fun nearest(info: CameraCharacteristics) = info.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+
+    /** Mette zoom, esposizione e fuoco scelti nella richiesta di scatto. */
     private fun tune(info: CameraCharacteristics, request: CaptureRequest.Builder) {
         val z = zoom.coerceIn(1f, maxZoom(info))
         if (Build.VERSION.SDK_INT >= 30) request.set(CaptureRequest.CONTROL_ZOOM_RATIO, z)
@@ -97,14 +102,22 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
             val y = (area.height() - h) / 2
             request.set(CaptureRequest.SCALER_CROP_REGION, Rect(x, y, x + w, y + h))
         }
+        if (nearest(info) > 0f) {
+            if (focus < 0f) request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+            else {
+                request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                request.set(CaptureRequest.LENS_FOCUS_DISTANCE, focus.coerceIn(0f, 1f) * nearest(info))
+            }
+        }
         info.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)?.let {
             request.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposure.coerceIn(it.lower, it.upper))
         }
     }
 
     @Synchronized
-    private fun adjust(newZoom: Float, newExposure: Int) {
-        if (newZoom == zoom && newExposure == exposure) return
+    private fun adjust(newZoom: Float, newExposure: Int, newFocus: Float) {
+        if (newZoom == zoom && newExposure == exposure && newFocus == focus) return
+        focus = newFocus
         zoom = newZoom
         exposure = newExposure
         val request = builder ?: return

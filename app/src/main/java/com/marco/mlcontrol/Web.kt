@@ -44,6 +44,7 @@ class WebServer(
     private val commands: (Request) -> Response,
     private val mic: () -> Response,
     private val log: () -> String,
+    private val extra: (Request) -> Response,
     private val seen: (String, String, String, Map<String, String>, Boolean) -> Unit
 ) {
     private var socket: ServerSocket? = null
@@ -134,6 +135,9 @@ class WebServer(
                         runCatching { commands(Request(method, path, query, input, length)) }
                             .getOrElse { Response.text(500, "Comando non riuscito") }
                     method == "GET" && path == "/api/mic" -> mic()
+                    path.startsWith("/api/net") || path.startsWith("/api/server") ->
+                        runCatching { extra(Request(method, path, query, input, length)) }
+                            .getOrElse { Response.text(500, "Operazione non riuscita") }
                     method == "GET" && path == "/api/log" -> Response.json(log())
                     else -> Response.text(404, "Non trovato")
                 }

@@ -32,6 +32,12 @@ MLControl senza toccare il telefono. Sul telefono serve una volta sola il permes
 - Camera: zoom, esposizione, saturazione, contrasto e rotazione.
 - Alla prima accensione del server i permessi vengono chiesti uno dopo l'altro.
 
+## Categorie
+
+Network Center (rete mobile e Wi-Fi, indirizzi, USB e tethering, ping, test, velocità, traffico,
+disconnessioni), File Manager con anteprime e analisi dello spazio, Server Center (stato, riavvio
+del servizio, registri, rapporto, avvisi), Camera (anche con fuoco manuale), Comandi.
+
 ## Aggiornamenti
 
 In Impostazioni l'app controlla le Release di GitHub, scarica la versione nuova e la installa.

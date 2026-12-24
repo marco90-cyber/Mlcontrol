@@ -39,6 +39,8 @@ table{width:100%;border-collapse:collapse;background:var(--card);border:1px soli
 td,th{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left}
 td.name{cursor:pointer;overflow-wrap:anywhere}td.act{text-align:right;white-space:nowrap}
 td button,td a.b{padding:4px 9px;margin-left:4px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}.embed aside,.embed h1,.embed .sub{display:none}.embed main{padding:12px}
+#preview{position:fixed;inset:0;background:var(--bg);padding:12px;overflow:auto;z-index:5}#preview img{max-width:100%}#preview iframe{width:100%;height:85vh;border:0;background:#fff}
 #drop.over{outline:2px dashed var(--accent)}
 #login{max-width:340px;margin:18vh auto;padding:0 16px}
 @media(max-width:700px){#app{display:block}aside{width:auto;flex-direction:row;flex-wrap:wrap;border-right:0}aside b{width:100%;padding-bottom:4px}main{padding:16px}.hide{display:none}}
@@ -48,7 +50,7 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <div id="app" hidden>
 <aside><b>MLControl</b>
 <button data-v="home" class="on">Panoramica</button><button data-v="info">Dettagli</button>
-<button data-v="apps">App</button><button data-v="files">File</button><button data-v="camera">Camera</button><button data-v="cmd">Comandi</button><button data-v="log">Registro</button><button id="out">Esci</button></aside>
+<button data-v="net">Rete</button><button data-v="files">File</button><button data-v="server">Server</button><button data-v="camera">Camera</button><button data-v="cmd">Comandi</button><button data-v="apps">App</button><button id="out">Esci</button></aside>
 <main><h1 id="title">Panoramica</h1><p class="sub"><span id="phone"></span> <span id="status"></span></p>
 <section id="home"><div class="bar"><button id="ring" class="primary">Fai suonare</button><button id="stop">Ferma</button>
 <a class="b" id="map" target="_blank" rel="noreferrer" hidden>Apri la mappa</a></div>
@@ -59,9 +61,9 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <section id="apps" hidden></section>
 <section id="files" hidden>
 <div class="bar"><button id="up">Su</button><span id="path"></span><span class="muted" id="free"></span></div>
-<div class="bar"><button id="mkdir">Nuova cartella</button><button id="pickDir">Carica cartella</button><button id="pick" class="primary">Carica file</button>
+<div class="bar"><button id="space">Analizza spazio</button><button id="mkdir">Nuova cartella</button><button id="pickDir">Carica cartella</button><button id="pick" class="primary">Carica file</button>
 <input type="file" id="file" multiple hidden><input type="file" id="folder" webkitdirectory hidden></div>
-<p id="progress"></p>
+<p id="progress"></p><div id="spacebox" class="grid"></div>
 <div id="drop"><table><thead><tr><th>Nome</th><th class="hide">Dimensione</th><th class="hide">Modificato</th><th></th></tr></thead><tbody id="list"></tbody></table></div>
 <p class="muted">Trascina qui i file per caricarli. Le cartelle si scaricano in zip.</p></section>
 <section id="camera" hidden><div class="bar"><select id="cams"></select><button id="watch" class="primary">Guarda</button></div>
@@ -69,6 +71,8 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <div class="card" id="camtools">
 <div class="row"><span>Zoom</span><input type="range" id="zoom" min="1" max="1" step="0.1" value="1"></div>
 <div class="row"><span>Esposizione</span><input type="range" id="ev" min="0" max="0" value="0"></div>
+<div class="row"><span>Fuoco</span><select id="fmode"><option value="auto">Automatico</option><option value="manual">Manuale</option></select></div>
+<div class="row"><span>Lontano ↔ vicino</span><input type="range" id="focus" min="0" max="1" step="0.02" value="0"></div>
 <div class="row"><span>Saturazione</span><input type="range" id="sat" min="0" max="2" step="0.05" value="1"></div>
 <div class="row"><span>Contrasto</span><input type="range" id="con" min="0.5" max="2" step="0.05" value="1"></div>
 <div class="bar"><button id="rot">Ruota</button><button id="reset">Ripristina</button></div></div></section>
@@ -79,7 +83,10 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <label><input type="checkbox" id="speak"> leggi ad alta voce</label><button id="send" class="primary">Invia</button></div></div>
 <div class="card"><h2>App sul telefono</h2><button id="update">Aggiorna il telefono</button> <span class="muted" id="upstate"></span></div>
 <div class="card"><h2>Microfono</h2><button id="listen">Ascolta</button> <span class="muted" id="micstate"></span></div></section>
-<section id="log" hidden></section>
+<section id="net" hidden><div class="card"><h2>Prove di rete</h2><div class="bar"><input id="host" value="8.8.8.8"><button id="ping">Ping</button><button id="nettest">Test Internet</button><button id="speed">Velocità (circa 10 MB)</button></div><pre id="netresult"></pre></div><div id="netinfo" class="grid"></div><div id="nethistory"></div></section>
+<section id="server" hidden><div class="bar"><button id="restart" class="primary">Riavvia il servizio</button><button id="report">Scarica il rapporto</button><span class="muted" id="servernote"></span></div>
+<div id="serverinfo" class="grid"></div><div class="card" id="alertset"></div><div id="logs"></div></section>
+<div id="preview" hidden><div class="bar"><button id="closepreview">Chiudi</button><b id="previewname"></b></div><div id="previewbody"></div></div>
 </main></div>
 <script>
 var el=function(i){return document.getElementById(i)};
@@ -132,7 +139,7 @@ function files(){
     el('path').textContent='/'+cwd;el('free').textContent=size(d.free)+' liberi';el('list').textContent='';
     d.entries.forEach(function(f){
       var p=join(cwd,f.name),tr=node('tr'),n=node('td',(f.dir?'📁 ':'📄 ')+f.name,'name'),act=node('td',null,'act');
-      if(f.dir)n.onclick=function(){cwd=p;el('progress').textContent='';files()};
+      if(f.dir)n.onclick=function(){cwd=p;el('progress').textContent='';files()};else n.onclick=function(){preview(p,f)};
       var dl=node('a','Scarica','b');dl.href='/api/files/download'+q(p);act.appendChild(dl);
       var mv=node('button','Rinomina');mv.onclick=function(){var v=prompt('Nuovo nome o percorso',p);
         if(v&&v!==p)api('POST','/api/files/move'+q(p)+'&to='+encodeURIComponent(v)).then(files).catch(fail)};act.appendChild(mv);
@@ -151,7 +158,7 @@ function unwatch(){watching++;el('watch').textContent='Guarda';el('view').hidden
 function frame(run){
   if(run!==watching)return;
   if(document.hidden){setTimeout(function(){frame(run)},1000);return}
-  api('GET','/api/camera/frame?id='+encodeURIComponent(el('cams').value)+'&zoom='+el('zoom').value+'&ev='+el('ev').value).then(function(r){return r.blob()}).then(createImageBitmap).then(function(pic){
+  api('GET','/api/camera/frame?id='+encodeURIComponent(el('cams').value)+'&zoom='+el('zoom').value+'&ev='+el('ev').value+'&focus='+(el('fmode').value==='manual'?el('focus').value:-1)).then(function(r){return r.blob()}).then(createImageBitmap).then(function(pic){
     if(run!==watching)return;draw(pic);el('view').hidden=false;el('camstate').textContent='';setTimeout(function(){frame(run)},200)
   }).catch(function(e){if(run===watching){el('camstate').textContent=e.message;setTimeout(function(){frame(run)},2000)}})}
 var turn=0,lenses=[],last=null;
@@ -159,7 +166,7 @@ function draw(pic){var c=el('view'),side=turn%180!==0;last=pic;c.width=side?pic.
   var g=c.getContext('2d');g.translate(c.width/2,c.height/2);g.rotate(turn*Math.PI/180);g.drawImage(pic,-pic.width/2,-pic.height/2);colors()}
 function colors(){el('view').style.filter='saturate('+el('sat').value+') contrast('+el('con').value+')'}
 function lens(){var l=lenses.filter(function(x){return x.id===el('cams').value})[0]||{};
-  el('zoom').max=l.zoom||1;el('zoom').value=1;el('ev').min=l.evMin||0;el('ev').max=l.evMax||0;el('ev').value=0}
+  el('zoom').max=l.zoom||1;el('zoom').value=1;el('ev').min=l.evMin||0;el('ev').max=l.evMax||0;el('ev').value=0;el('fmode').value='auto';el('focus').value=0;el('fmode').disabled=el('focus').disabled=!l.focus}
 el('sat').oninput=colors;el('con').oninput=colors;
 el('rot').onclick=function(){turn=(turn+90)%360;if(last)draw(last)};
 el('reset').onclick=function(){turn=0;el('sat').value=1;el('con').value=1;lens();colors();if(last)draw(last)};
@@ -198,18 +205,44 @@ function listen(){
         if(next<ctx.currentTime||next>ctx.currentTime+1)next=ctx.currentTime+0.1;src.start(next);next+=buf.duration}
       return read()})}
     return read()}).catch(function(e){if(ctx===audio){el('micstate').textContent=e.message;unlisten()}})}
-function history(){api('GET','/api/log').then(function(r){return r.json()}).then(function(list){
-  el('log').textContent='';var rows=list.reverse().map(function(x){return [new Date(x.time).toLocaleString('it-IT')+' · '+x.ip,x.text]});
-  el('log').appendChild(card('Registro accessi',rows.length?rows:[['','Nessun accesso']]))}).catch(function(e){el('status').textContent=e.message})}
+function json(url){return api('GET',url).then(function(r){return r.json()})}
+function when(list){return list.slice().reverse().slice(0,40).map(function(x){return [new Date(x.time).toLocaleString('it-IT')+(x.ip?' · '+x.ip:''),x.text]})}
+function journal(box,title,list){var rows=when(list);box.appendChild(card(title,rows.length?rows:[['','Ancora niente']]))}
+function cards(box,sections){box.textContent='';sections.forEach(function(s){box.appendChild(card(s.title,s.rows))})}
+function net(){json('/api/net').then(function(d){cards(el('netinfo'),d.sections);el('nethistory').textContent='';journal(el('nethistory'),'Cronologia disconnessioni',d.history)}).catch(function(e){el('netresult').textContent=e.message})}
+function test(url){el('netresult').textContent='Attendi…';api('POST',url).then(function(r){return r.text()}).then(function(t){el('netresult').textContent=t;net()}).catch(function(e){el('netresult').textContent=e.message})}
+el('ping').onclick=function(){test('/api/net/ping?host='+encodeURIComponent(el('host').value.trim()))};
+el('nettest').onclick=function(){test('/api/net/test')};el('speed').onclick=function(){test('/api/net/speed')};
+function server(){json('/api/server').then(function(d){cards(el('serverinfo'),d.sections);
+  var box=el('alertset');box.textContent='';box.appendChild(node('h2','Avvisi automatici'));
+  d.alerts.forEach(function(a){var row=node('label',null,'row'),input=node('input');input.type='checkbox';input.checked=a.on;
+    input.onchange=function(){api('POST','/api/server/alert?id='+a.id+'&on='+(input.checked?1:0)).then(server)};row.appendChild(node('span',a.name));row.appendChild(input);box.appendChild(row)});
+  el('logs').textContent='';journal(el('logs'),'Registro eventi',d.events);journal(el('logs'),'Attività e accessi',d.access)}).catch(function(e){el('servernote').textContent=e.message})}
+el('restart').onclick=function(){if(confirm('Riavviare il servizio MLControl?'))api('POST','/api/server/restart').then(function(){el('servernote').textContent='Riavvio in corso…';setTimeout(function(){el('servernote').textContent='';server()},5000)}).catch(function(e){el('servernote').textContent=e.message})};
+el('report').onclick=function(){api('GET','/api/server/report').then(function(r){return r.blob()}).then(function(b){
+  if(document.body.classList.contains('embed'))return b.text().then(function(t){alert(t)});
+  var a=node('a');a.href=URL.createObjectURL(b);a.download='rapporto-mlcontrol.txt';a.click()}).catch(function(e){el('servernote').textContent=e.message})};
+el('space').onclick=function(){el('progress').textContent='Analizzo lo spazio…';json('/api/files/space').then(function(d){el('progress').textContent='';cards(el('spacebox'),d)}).catch(fail)};
+var types={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',pdf:'application/pdf',txt:'text',md:'text',log:'text',json:'text',csv:'text',xml:'text',ini:'text',conf:'text'};
+function preview(path,f){var type=types[f.name.split('.').pop().toLowerCase()];
+  if(!type){el('progress').textContent='Anteprima non disponibile per questo file: usa Scarica';return}
+  if(f.size>30e6||(type==='text'&&f.size>500000)){el('progress').textContent='File troppo grande per l’anteprima: usa Scarica';return}
+  if(type==='application/pdf'&&document.body.classList.contains('embed')){el('progress').textContent='Nell’app il PDF si apre dopo averlo scaricato';return}
+  api('GET','/api/files/download'+q(path)).then(function(r){return r.blob()}).then(function(b){
+    var box=el('previewbody');box.textContent='';el('previewname').textContent=f.name;el('preview').hidden=false;
+    if(type==='text')return b.text().then(function(t){box.appendChild(node('pre',t))});
+    var view=node(type==='application/pdf'?'iframe':'img');view.src=URL.createObjectURL(new Blob([b],{type:type}));box.appendChild(view)}).catch(fail)}
+el('closepreview').onclick=function(){el('preview').hidden=true;el('previewbody').textContent=''};
+function embed(k){document.body.classList.add('embed');save(k);load();document.querySelector('[data-v=files]').click()}
 el('torch').onclick=function(){post('/api/cmd/torch?on='+(torchOn?0:1))};
 el('vibrate').onclick=function(){post('/api/cmd/vibrate')};
 el('send').onclick=function(){var t=el('msg').value.trim();if(!t)return;
   post('/api/cmd/message?speak='+(el('speak').checked?1:0)+'&text='+encodeURIComponent(t));el('msg').value=''};
 el('listen').onclick=function(){if(audio)unlisten();else listen()};
-var names={home:'Panoramica',info:'Dettagli',apps:'App',files:'File',camera:'Camera',cmd:'Comandi',log:'Registro'};
+var names={home:'Panoramica',info:'Dettagli',net:'Rete',files:'File',server:'Server',camera:'Camera',cmd:'Comandi',apps:'App'};
 Array.prototype.forEach.call(document.querySelectorAll('[data-v]'),function(b){b.onclick=function(){
   Object.keys(names).forEach(function(v){el(v).hidden=v!==b.dataset.v;document.querySelector('[data-v='+v+']').className=v===b.dataset.v?'on':''});
-  el('title').textContent=names[b.dataset.v];if(b.dataset.v==='files')files();unwatch();unlisten();if(b.dataset.v==='camera')cameras();if(b.dataset.v==='cmd'){commands();upstate()}if(b.dataset.v==='log')history()}});
+  el('title').textContent=names[b.dataset.v];if(b.dataset.v==='files')files();unwatch();unlisten();if(b.dataset.v==='camera')cameras();if(b.dataset.v==='cmd'){commands();upstate()}if(b.dataset.v==='net')net();if(b.dataset.v==='server')server()}});
 el('login').onsubmit=function(e){e.preventDefault();save(el('key').value.trim().toLowerCase());el('bad').textContent='';load()};
 el('ring').onclick=function(){api('POST','/api/ring')};el('stop').onclick=function(){api('POST','/api/stop')};
 el('out').onclick=function(){logout()};

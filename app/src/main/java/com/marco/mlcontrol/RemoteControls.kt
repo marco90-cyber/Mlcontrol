@@ -82,7 +82,6 @@ fun RemoteControls() {
     val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
     var state by remember { mutableStateOf<JSONObject?>(null) }
-    var log by remember { mutableStateOf(JSONArray()) }
     var problem by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var speak by remember { mutableStateOf(false) }
@@ -93,8 +92,8 @@ fun RemoteControls() {
     LaunchedEffect(tick) {
         while (true) {
             runCatching {
-                withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/cmd/state")) to JSONArray(call(ctx, "/api/log")) }
-            }.onSuccess { state = it.first; log = it.second }
+                withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/cmd/state")) }
+            }.onSuccess { state = it }
             runCatching { withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/cmd/update")) } }.onSuccess {
                 val note = it.optString("message")
                 update = "Versione ${it.optString("version")}. " + note.ifEmpty { "Tocca per aggiornare" }
@@ -161,5 +160,4 @@ fun RemoteControls() {
         MLSwitchRow("Ascolta dal vivo", "Si ferma uscendo da questa scheda", listening) { problem = ""; listening = it }
     }
     MLGroup("App sul telefono") { MLNavRow("Aggiorna da remoto", update) { send("/api/cmd/update") } }
-    MLGroup("Registro accessi") { LogRows(log) }
 }

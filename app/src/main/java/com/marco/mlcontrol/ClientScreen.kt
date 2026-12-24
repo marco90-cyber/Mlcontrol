@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.marco.mltheme.MLGroup
+import com.marco.mltheme.MLNavRow
 import com.marco.mltheme.MLSettingsScaffold
 import com.marco.mltheme.MLSwitchRow
 import kotlinx.coroutines.Dispatchers
@@ -67,67 +69,89 @@ fun ClientHome(choose: (String) -> Unit) {
     fun NotConnected() {
         HeroCard {
             Text("Nessun telefono collegato", style = MaterialTheme.typography.titleLarge)
-            Text("Scegli o aggiungi un telefono nella scheda Controllo.")
+            Text("Scegli o aggiungi un telefono nella scheda Categorie.")
             Button(onClick = { tab = 1 }) { Text("Collega") }
         }
     }
 
+    var page by rememberSaveable { mutableStateOf("") }
+    val api: Api = { path, post -> call(ctx, path, post) }
+    BackHandler(tab == 1 && page.isNotEmpty()) { page = "" }
+
+    @Composable
+    fun Controls() {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ActionTile("Fai suonare", Icons.Outlined.NotificationsActive, Modifier.weight(1f)) { send("/api/ring") }
+                ActionTile("Ferma", Icons.Outlined.NotificationsOff, Modifier.weight(1f)) { send("/api/stop") }
+            }
+        }
+        RemoteControls()
+    }
+
+    @Composable
+    fun Details() {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            val map = data?.optString("map").orEmpty()
+            ActionTile("Mappa", Icons.Outlined.Map, Modifier.fillMaxWidth()) {
+                if (map.isNotEmpty()) open(map) else status = "Posizione non ancora disponibile"
+            }
+        }
+        MLGroup("Avvisi") {
+            MLSwitchRow("Ricevi gli avvisi", "Notifiche dal telefono controllato", ClientService.running.value) { on ->
+                val service = Intent(ctx, ClientService::class.java)
+                if (on) {
+                    if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    ctx.startForegroundService(service)
+                } else ctx.stopService(service)
+            }
+            data?.optJSONArray("alerts")?.let { alerts ->
+                for (i in alerts.length() - 1 downTo maxOf(0, alerts.length() - 5)) {
+                    Text(alerts.getJSONObject(i).getString("text"), Modifier.fillMaxWidth().padding(20.dp))
+                }
+            }
+        }
+        data?.optJSONArray("sections")?.let { InfoGroups(it) }
+    }
+
+    val categories = listOf(
+        Triple("net", "Network Center", "4G/5G, IP, ping, velocità, disconnessioni"),
+        Triple("files", "File Manager", "Cartelle, anteprime, spazio, download e upload"),
+        Triple("server", "Server Center", "Stato, riavvio, registri, diagnostica, avvisi"),
+        Triple("camera", "Camera", "Guarda dalle fotocamere"),
+        Triple("cmd", "Comandi", "Suoneria, torcia, volume, messaggi, microfono"),
+        Triple("info", "Dettagli e posizione", "Telefono, app, mappa e avvisi")
+    )
+
     Tabs(listOf(
-        "Panoramica" to Icons.Outlined.Dashboard, "Controllo" to Icons.Outlined.SettingsRemote,
-        "Camera" to Icons.Outlined.PhotoCamera, "Impostazioni" to Icons.Outlined.Settings
-    ), tab, { tab = it }) {
-        when (tab) {
-            0 -> MLSettingsScaffold("Panoramica", onBack = null) {
+        "Panoramica" to Icons.Outlined.Dashboard, "Categorie" to Icons.Outlined.Apps,
+        "Impostazioni" to Icons.Outlined.Settings
+    ), tab, { tab = it; page = "" }) {
+        when {
+            tab == 0 -> MLSettingsScaffold("Panoramica", onBack = null) {
                 if (!connected) NotConnected() else { Problem(); data?.let { Overview(it) } }
             }
-            2 -> MLSettingsScaffold("Camera", onBack = null) { if (!connected) NotConnected() else CameraView() }
-            3 -> SettingsScreen("client", choose, null)
-            else -> MLSettingsScaffold("Controllo", onBack = null) {
-                ServerList(current?.id ?: 0) { select(it) }
-                if (connected) key(current) {
+            tab == 2 -> SettingsScreen("client", choose, null)
+            connected && page == "files" -> RemoteFiles { page = "" }
+            connected && page.isNotEmpty() -> key(current, page) {
+                val title = categories.firstOrNull { it.first == page }?.second ?: "Categorie"
+                MLSettingsScaffold(title, onBack = { page = "" }) {
                     Problem()
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ActionTile("Fai suonare", Icons.Outlined.NotificationsActive, Modifier.weight(1f)) { send("/api/ring") }
-                            ActionTile("Ferma", Icons.Outlined.NotificationsOff, Modifier.weight(1f)) { send("/api/stop") }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            ActionTile("File e pannello", Icons.Outlined.Folder, Modifier.weight(1f)) { open("http://${prefs(ctx).getString("host", "")}:$PORT") }
-                            val map = data?.optString("map").orEmpty()
-                            ActionTile("Mappa", Icons.Outlined.Map, Modifier.weight(1f)) {
-                                if (map.isNotEmpty()) open(map) else status = "Posizione non ancora disponibile"
-                            }
-                        }
+                    when (page) {
+                        "net" -> NetworkPage(api)
+                        "server" -> CenterPage(api)
+                        "camera" -> CameraView()
+                        "cmd" -> Controls()
+                        else -> Details()
                     }
-                    RemoteControls()
-                    MLGroup("Avvisi") {
-                        MLSwitchRow("Ricevi gli avvisi", "Notifiche dal telefono controllato", ClientService.running.value) { on ->
-                            val service = Intent(ctx, ClientService::class.java)
-                            if (on) {
-                                if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                ctx.startForegroundService(service)
-                            } else ctx.stopService(service)
-                        }
-                        data?.optJSONArray("alerts")?.let { alerts ->
-                            for (i in alerts.length() - 1 downTo maxOf(0, alerts.length() - 5)) {
-                                Text(alerts.getJSONObject(i).getString("text"), Modifier.fillMaxWidth().padding(20.dp))
-                            }
-                        }
-                    }
-                    data?.optJSONArray("sections")?.let { sections ->
-                        for (i in 0 until sections.length()) {
-                            val s = sections.getJSONObject(i)
-                            val rows = s.getJSONArray("rows")
-                            MLGroup(s.getString("title")) {
-                                for (j in 0 until rows.length()) {
-                                    val row = rows.getJSONArray(j)
-                                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                                        Text(row.getString(0), style = MaterialTheme.typography.labelMedium)
-                                        Text(row.getString(1))
-                                    }
-                                }
-                            }
-                        }
+                }
+            }
+            else -> MLSettingsScaffold("Categorie", onBack = null) {
+                ServerList(current?.id ?: 0) { select(it) }
+                if (connected) {
+                    Problem()
+                    MLGroup(current?.name.orEmpty()) {
+                        categories.forEach { (id, name, note) -> MLNavRow(name, note) { page = id } }
                     }
                 }
             }

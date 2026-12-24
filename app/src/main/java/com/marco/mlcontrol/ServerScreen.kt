@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -20,6 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLNavRow
 import com.marco.mltheme.MLSettingsScaffold
@@ -28,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.URLDecoder
 
 @Composable
 fun ServerHome(choose: (String) -> Unit) {
@@ -42,8 +47,11 @@ fun ServerHome(choose: (String) -> Unit) {
     }
     // se il server è partito da solo, aprendo l'app riprende posizione e fotocamera
     val running = ServerService.running.value
+    val owner = LocalLifecycleOwner.current
     LaunchedEffect(running) {
-        if (running) ctx.startForegroundService(Intent(ctx, ServerService::class.java))
+        if (running) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            ctx.startForegroundService(Intent(ctx, ServerService::class.java))
+        }
     }
 
     Tabs(listOf("Panoramica" to Icons.Outlined.Dashboard, "Server" to Icons.Outlined.Dns, "Impostazioni" to Icons.Outlined.Settings), tab, { tab = it }) {
@@ -115,85 +123,121 @@ private fun ServerScreen() {
         start()
     }
 
-    MLSettingsScaffold("Server", onBack = null) {
-        HeroCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (running) "Server attivo" else "Server spento", style = MaterialTheme.typography.headlineSmall)
-                    Text(if (running) "Raggiungibile dal browser o dal client" else "Accendilo per collegarti")
+    var page by rememberSaveable { mutableStateOf("") }
+    BackHandler(page.isNotEmpty()) { page = "" }
+    val categories = listOf(
+        Triple("functions", "Funzioni da remoto", "File, fotocamera e microfono"),
+        Triple("permissions", "Permessi", "Cosa può fare MLControl"),
+        Triple("server", "Server Center", "Stato, riavvio, registri, diagnostica, avvisi"),
+        Triple("net", "Network Center", "4G/5G, IP, ping, velocità, disconnessioni")
+    )
+    val api: Api = { path, post ->
+        val request = Request(if (post) "POST" else "GET", path.substringBefore('?'),
+            path.substringAfter('?', "").split('&').filter { '=' in it }.associate {
+                it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8")
+            }, "".byteInputStream(), 0)
+        val response = if (path.startsWith("/api/net")) Net.handle(ctx, request)
+        else Center.handle(ctx, request) {
+            // riavvio dal telefono stesso: si spegne e si riaccende il servizio
+            android.os.Handler(android.os.Looper.getMainLooper()).post { stop(); start() }
+        }
+        java.io.ByteArrayOutputStream().also { response.write(it) }.toString("UTF-8")
+    }
+
+    androidx.compose.runtime.key(page) {
+        val title = categories.firstOrNull { it.first == page }?.second ?: "Server"
+        MLSettingsScaffold(title, onBack = if (page.isEmpty()) null else ({ page = "" })) {
+            when (page) {
+                "functions" -> {
+                MLGroup("File") {
+                    MLSwitchRow("Accesso ai file", "Sfoglia, carica, scarica ed elimina da remoto", files) {
+                        files = it
+                        prefs(ctx).edit().putBoolean("files", it).apply()
+                        if (it && !fileAccess) askFiles()
+                    }
+                    if (files && !fileAccess) MLNavRow("Permesso per i file", "Da concedere") { askFiles() }
                 }
-                Switch(running, { if (!it) stop() else if (!prefs(ctx).getBoolean("setupDone", false)) setup = true else start() })
-            }
-            if (running) {
-                HorizontalDivider()
-                Text("Indirizzo", style = MaterialTheme.typography.labelMedium)
-                if (ips.isEmpty()) Text("Nessuna rete")
-                SelectionContainer {
-                    Column { ips.forEach { Text("http://$it:$PORT", style = MaterialTheme.typography.titleMedium) } }
+                MLGroup("Fotocamera") {
+                    MLSwitchRow("Fotocamera da remoto", "Guarda dalle fotocamere; una notifica avvisa mentre è in uso", camera) {
+                        camera = it
+                        prefs(ctx).edit().putBoolean("camera", it).apply()
+                        if (it && !cameraAccess) askCamera.launch(Manifest.permission.CAMERA)
+                        else if (running) start()
+                    }
+                    if (camera && !cameraAccess) MLNavRow("Permesso fotocamera", "Da concedere") { askCamera.launch(Manifest.permission.CAMERA) }
                 }
-                Text("Chiave di accesso", style = MaterialTheme.typography.labelMedium)
-                SelectionContainer { Text(key, style = MaterialTheme.typography.headlineMedium) }
-            }
-        }
-        MLGroup("Accesso") {
-            MLSwitchRow("Avvio automatico", "Riparte da solo dopo l'accensione del telefono", autostart) {
-                autostart = it
-                prefs(ctx).edit().putBoolean("autostart", it).apply()
-            }
-            if (running) {
-                MLNavRow("Cambia la chiave", "Chi usa la vecchia non entra più") { key = newKey(ctx) }
-            }
-            if (ServerService.ringing.value) {
-                MLNavRow("Ferma la suoneria") {
-                    ctx.startService(Intent(ctx, ServerService::class.java).setAction(ServerService.STOP_RING))
+                MLGroup("Microfono") {
+                    MLSwitchRow("Microfono da remoto", "Ascolto dal vivo; una notifica avvisa mentre è in uso", mic) {
+                        mic = it
+                        prefs(ctx).edit().putBoolean("mic", it).apply()
+                        if (it && !micAccess) askMic.launch(Manifest.permission.RECORD_AUDIO)
+                        else if (running) start()
+                    }
+                    if (mic && !micAccess) MLNavRow("Permesso microfono", "Da concedere") { askMic.launch(Manifest.permission.RECORD_AUDIO) }
+                }
+                }
+                "permissions" -> {
+                MLGroup("Permessi") {
+                    MLNavRow("Concedi tutti i permessi", "Le richieste arrivano una dopo l'altra") { setup = true }
+                    MLNavRow("Aggiornamento da remoto", if (remember(tick) { AppUpdate.canInstall(ctx) }) "Permesso concesso" else "Da concedere") {
+                        AppUpdate.openInstallPermission(ctx)
+                    }
+                    MLNavRow("Posizione e notifiche", if (location) "Posizione concessa" else "Da concedere") { permissions() }
+                    if (Build.VERSION.SDK_INT >= 29 && location) {
+                        MLNavRow("Posizione sempre", if (background) "Concessa" else "Scegli \"Consenti sempre\": serve con l'avvio automatico") {
+                            askAlways.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                        }
+                    }
+                    MLNavRow("Utilizzo delle app", if (usage) "Concesso" else "Da concedere") {
+                        ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    }
+                    MLNavRow("Batteria senza limiti", if (unrestricted) "Attivo" else "Consigliato: evita che il server si fermi") {
+                        ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
+                    }
+                }
+                    if (running) Text("Dopo aver cambiato i permessi, spegni e riaccendi il server.", Modifier.padding(20.dp))
+                }
+                "server" -> CenterPage(api)
+                "net" -> NetworkPage(api)
+                else -> {
+                HeroCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (running) "Server attivo" else "Server spento", style = MaterialTheme.typography.headlineSmall)
+                            Text(if (running) "Raggiungibile dal browser o dal client" else "Accendilo per collegarti")
+                        }
+                        Switch(running, { if (!it) stop() else if (!prefs(ctx).getBoolean("setupDone", false)) setup = true else start() })
+                    }
+                    if (running) {
+                        HorizontalDivider()
+                        Text("Indirizzo", style = MaterialTheme.typography.labelMedium)
+                        if (ips.isEmpty()) Text("Nessuna rete")
+                        SelectionContainer {
+                            Column { ips.forEach { Text("http://$it:$PORT", style = MaterialTheme.typography.titleMedium) } }
+                        }
+                        Text("Chiave di accesso", style = MaterialTheme.typography.labelMedium)
+                        SelectionContainer { Text(key, style = MaterialTheme.typography.headlineMedium) }
+                    }
+                }
+                MLGroup("Accesso") {
+                    MLSwitchRow("Avvio automatico", "Riparte da solo dopo l'accensione del telefono", autostart) {
+                        autostart = it
+                        prefs(ctx).edit().putBoolean("autostart", it).apply()
+                    }
+                    if (running) {
+                        MLNavRow("Cambia la chiave", "Chi usa la vecchia non entra più") { key = newKey(ctx) }
+                    }
+                    if (ServerService.ringing.value) {
+                        MLNavRow("Ferma la suoneria") {
+                            ctx.startService(Intent(ctx, ServerService::class.java).setAction(ServerService.STOP_RING))
+                        }
+                    }
+                }
+                    MLGroup("Categorie") {
+                        categories.forEach { (id, name, note) -> MLNavRow(name, note) { page = id } }
+                    }
                 }
             }
         }
-        MLGroup("File") {
-            MLSwitchRow("Accesso ai file", "Sfoglia, carica, scarica ed elimina da remoto", files) {
-                files = it
-                prefs(ctx).edit().putBoolean("files", it).apply()
-                if (it && !fileAccess) askFiles()
-            }
-            if (files && !fileAccess) MLNavRow("Permesso per i file", "Da concedere") { askFiles() }
-        }
-        MLGroup("Fotocamera") {
-            MLSwitchRow("Fotocamera da remoto", "Guarda dalle fotocamere; una notifica avvisa mentre è in uso", camera) {
-                camera = it
-                prefs(ctx).edit().putBoolean("camera", it).apply()
-                if (it && !cameraAccess) askCamera.launch(Manifest.permission.CAMERA)
-                else if (running) start()
-            }
-            if (camera && !cameraAccess) MLNavRow("Permesso fotocamera", "Da concedere") { askCamera.launch(Manifest.permission.CAMERA) }
-        }
-        MLGroup("Microfono") {
-            MLSwitchRow("Microfono da remoto", "Ascolto dal vivo; una notifica avvisa mentre è in uso", mic) {
-                mic = it
-                prefs(ctx).edit().putBoolean("mic", it).apply()
-                if (it && !micAccess) askMic.launch(Manifest.permission.RECORD_AUDIO)
-                else if (running) start()
-            }
-            if (mic && !micAccess) MLNavRow("Permesso microfono", "Da concedere") { askMic.launch(Manifest.permission.RECORD_AUDIO) }
-        }
-        MLGroup("Registro accessi") { LogRows(remember(tick) { AccessLog.all(ctx) }) }
-        MLGroup("Permessi") {
-            MLNavRow("Concedi tutti i permessi", "Le richieste arrivano una dopo l'altra") { setup = true }
-            MLNavRow("Aggiornamento da remoto", if (remember(tick) { AppUpdate.canInstall(ctx) }) "Permesso concesso" else "Da concedere") {
-                AppUpdate.openInstallPermission(ctx)
-            }
-            MLNavRow("Posizione e notifiche", if (location) "Posizione concessa" else "Da concedere") { permissions() }
-            if (Build.VERSION.SDK_INT >= 29 && location) {
-                MLNavRow("Posizione sempre", if (background) "Concessa" else "Scegli \"Consenti sempre\": serve con l'avvio automatico") {
-                    askAlways.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                }
-            }
-            MLNavRow("Utilizzo delle app", if (usage) "Concesso" else "Da concedere") {
-                ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            }
-            MLNavRow("Batteria senza limiti", if (unrestricted) "Attivo" else "Consigliato: evita che il server si fermi") {
-                ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
-            }
-        }
-        if (running) Text("Dopo aver cambiato i permessi, spegni e riaccendi il server.", Modifier.padding(20.dp))
     }
 }

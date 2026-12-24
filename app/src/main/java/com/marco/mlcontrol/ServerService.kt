@@ -41,6 +41,7 @@ class ServerService : Service() {
         val ringing = mutableStateOf(false)
         const val STOP_RING = "stopRing"
         const val FROM_BOOT = "fromBoot"
+        @Volatile var startedAt = 0L
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -48,6 +49,9 @@ class ServerService : Service() {
     private var camera: Camera? = null
     private var mic: Mic? = null
     private var commands: Commands? = null
+    private var netWatch: NetWatch? = null
+    private var useCamera = false
+    private var useMic = false
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
     private var player: MediaPlayer? = null
@@ -77,17 +81,17 @@ class ServerService : Service() {
 
     private fun check() {
         val b = battery(this)
-        if (b.level <= 20 && !b.charging && !lowSent) { lowSent = true; Alerts.add(this, "Batteria scarica: ${b.level}%") }
+        if (b.level <= 20 && !b.charging && !lowSent && alertOn(this, "battery")) { lowSent = true; Alerts.add(this, "Batteria scarica: ${b.level}%") }
         if (b.level > 30) lowSent = false
-        if (b.full && b.charging && !fullSent) { fullSent = true; Alerts.add(this, "Batteria carica") }
+        if (b.full && b.charging && !fullSent && alertOn(this, "battery")) { fullSent = true; Alerts.add(this, "Batteria carica") }
         if (b.level < 95) fullSent = false
-        if (b.temp >= 43 && !hotSent) { hotSent = true; Alerts.add(this, "Telefono surriscaldato: ${b.temp.toInt()} °C") }
+        if (b.temp >= 43 && !hotSent && alertOn(this, "heat")) { hotSent = true; Alerts.add(this, "Telefono surriscaldato: ${b.temp.toInt()} °C") }
         if (b.temp < 40) hotSent = false
         val (free, total) = storage()
-        if (free < total / 10 && !spaceSent) { spaceSent = true; Alerts.add(this, "Memoria quasi piena") }
+        if (free < total / 10 && !spaceSent && alertOn(this, "space")) { spaceSent = true; Alerts.add(this, "Memoria quasi piena") }
         if (free > total / 8) spaceSent = false
         val now = networkType(this)
-        if (network != null && network != now) Alerts.add(this, "Rete cambiata: $network → $now")
+        if (network != null && network != now && alertOn(this, "network")) Alerts.add(this, "Rete cambiata: $network → $now")
         network = now
     }
 
@@ -95,7 +99,7 @@ class ServerService : Service() {
         if (location.accuracy > 200) return
         val old = place
         if (old == null) place = location
-        else if (old.distanceTo(location) > 500) {
+        else if (old.distanceTo(location) > 500 && alertOn(this, "place")) {
             Alerts.add(this, "Il telefono si è spostato di ${old.distanceTo(location).toInt()} m")
             place = location
         }
@@ -113,8 +117,8 @@ class ServerService : Service() {
         val fromBoot = intent?.getBooleanExtra(FROM_BOOT, false) == true
         val place = if (fromBoot) hasBackgroundLocation(this) else hasLocation(this)
         // la fotocamera si può attivare solo con l'app aperta, non all'accensione
-        val useCamera = !fromBoot && prefs(this).getBoolean("camera", false) && hasCamera(this)
-        val useMic = !fromBoot && prefs(this).getBoolean("mic", false) && hasMic(this)
+        useCamera = !fromBoot && prefs(this).getBoolean("camera", false) && hasCamera(this)
+        useMic = !fromBoot && prefs(this).getBoolean("mic", false) && hasMic(this)
         goForeground(place, useCamera, useMic)
         if (useCamera) camera?.ready = true
         if (useMic) mic?.ready = true
@@ -123,14 +127,26 @@ class ServerService : Service() {
             if (place) watchLocation()
             return START_NOT_STICKY
         }
+        if (!startServer()) {
+            serverEvents.add(this, "Avvio non riuscito: porta $PORT occupata")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startedAt = System.currentTimeMillis()
+        serverEvents.add(this, if (fromBoot) "Server avviato all'accensione o dopo un aggiornamento" else "Server avviato")
+        running.value = true
+        keepAwake()
+        if (place) watchLocation()
+        main.post(checks)
+        main.post(sampler)
+        return START_NOT_STICKY
+    }
 
+    private fun startServer(): Boolean {
         val browser = FileBrowser(this)
         val eye = Camera(this, ::showWatching).apply { ready = useCamera }
-        camera = eye
         val ear = Mic(this, ::showListening).apply { ready = useMic }
-        mic = ear
         val remote = Commands(this)
-        commands = remote
         val web = WebServer(
             { accessKey(this) },
             { snapshot(this).toString() },
@@ -140,20 +156,49 @@ class ServerService : Service() {
             remote::handle,
             ear::handle,
             { AccessLog.all(this).toString() },
+            { r ->
+                if (r.path.startsWith("/api/net")) Net.handle(this, r)
+                else Center.handle(this, r) { main.postDelayed({ restartServer() }, 1000) }
+            },
             { ip, method, path, query, ok -> AccessLog.request(this, ip, method, path, query, ok) }
         )
+        camera = eye
+        mic = ear
+        commands = remote
         if (runCatching { web.start() }.isFailure) {
             web.stop()
-            stopSelf()
-            return START_NOT_STICKY
+            stopServer()
+            return false
         }
         server = web
-        running.value = true
-        keepAwake()
-        if (place) watchLocation()
-        main.post(checks)
-        main.post(sampler)
-        return START_NOT_STICKY
+        netWatch = NetWatch(this).apply { start() }
+        return true
+    }
+
+    private fun stopServer() {
+        netWatch?.stop()
+        netWatch = null
+        server?.stop()
+        server = null
+        camera?.release()
+        camera = null
+        mic?.release()
+        mic = null
+        commands?.release()
+        commands = null
+    }
+
+    /** Riavvia solo il servizio web: la notifica e i permessi restano com'erano. */
+    private fun restartServer() {
+        if (server == null) return
+        stopServer()
+        if (startServer()) {
+            startedAt = System.currentTimeMillis()
+            serverEvents.add(this, "Servizio riavviato")
+        } else {
+            serverEvents.add(this, "Riavvio non riuscito, riprovo")
+            main.postDelayed({ if (running.value && server == null) startServer() }, 3000)
+        }
     }
 
     private fun showWatching(on: Boolean) {
@@ -241,14 +286,8 @@ class ServerService : Service() {
         stopRing()
         main.removeCallbacks(checks)
         main.removeCallbacks(sampler)
-        server?.stop()
-        server = null
-        camera?.release()
-        mic?.release()
-        mic = null
-        commands?.release()
-        commands = null
-        camera = null
+        if (running.value) serverEvents.add(this, "Server fermato")
+        stopServer()
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(listener) }
         wake?.takeIf { it.isHeld }?.release()
         wifi?.takeIf { it.isHeld }?.release()
