@@ -143,7 +143,9 @@ object ScreenApi {
                 Response(200, "image/jpeg", emptyMap(), jpeg)
             }
             "POST" to "tap" -> done(service.touch(num("x"), num("y"), num("x"), num("y"), if (r.query["long"] == "1") 700 else 60))
-            "POST" to "swipe" -> done(service.touch(num("x1"), num("y1"), num("x2"), num("y2"), 300))
+            "POST" to "swipe" -> done(
+                service.touch(num("x1"), num("y1"), num("x2"), num("y2"), (r.query["ms"]?.toLongOrNull() ?: 300).coerceIn(80, 1500))
+            )
             "POST" to "key" -> done(
                 service.performGlobalAction(
                     when (r.query["k"]) {
@@ -151,6 +153,10 @@ object ScreenApi {
                         "home" -> AccessibilityService.GLOBAL_ACTION_HOME
                         "recents" -> AccessibilityService.GLOBAL_ACTION_RECENTS
                         "notifications" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+                        "quick" -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+                        "power" -> AccessibilityService.GLOBAL_ACTION_POWER_DIALOG
+                        "lock" -> if (Build.VERSION.SDK_INT >= 28) AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
+                            else return Response.text(404, "Serve Android 9")
                         else -> return Response.text(404, "Tasto sconosciuto")
                     }
                 )

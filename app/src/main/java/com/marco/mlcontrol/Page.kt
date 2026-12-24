@@ -41,6 +41,10 @@ td.name{cursor:pointer;overflow-wrap:anywhere}td.act{text-align:right;white-spac
 td button,td a.b{padding:4px 9px;margin-left:4px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere}.embed aside,.embed h1,.embed .sub{display:none}.embed main{padding:12px}
 #preview{position:fixed;inset:0;background:var(--bg);padding:12px;overflow:auto;z-index:5}#preview img{max-width:100%}#preview iframe{width:100%;height:85vh;border:0;background:#fff}
+#screen.full{position:fixed;inset:0;z-index:10;background:#000;display:flex;align-items:center;justify-content:center}#screen.full>.bar,#screen.full>p{display:none}
+#screen.full #shot{max-width:100vw!important;max-height:100vh!important;border:0!important;border-radius:0!important}
+#fab{position:fixed;left:16px;top:96px;width:52px;height:52px;border-radius:26px;z-index:12;background:var(--accent);color:var(--on);font-size:22px;touch-action:none;opacity:.85}
+#fabmenu{position:fixed;left:12px;right:12px;bottom:12px;max-width:560px;max-height:70vh;overflow:auto;margin:0 auto;z-index:11}
 #drop.over{outline:2px dashed var(--accent)}
 #login{max-width:340px;margin:18vh auto;padding:0 16px}
 @media(max-width:700px){#app{display:block}aside{width:auto;flex-direction:row;flex-wrap:wrap;border-right:0}aside b{width:100%;padding-bottom:4px}main{padding:16px}.hide{display:none}}
@@ -60,9 +64,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}.embed aside,.embed h1,.embed .s
 <section id="info" hidden></section>
 <section id="apps" hidden><div class="bar"><button id="apk" class="primary">Installa un APK</button><input type="file" id="apkfile" accept=".apk" hidden><button id="applist">Aggiorna elenco</button><input id="appsearch" placeholder="Cerca un’app"></div>
 <p class="muted" id="appnote"></p><table><tbody id="appbody"></tbody></table><div id="usage"></div></section>
-<section id="screen" hidden><div class="bar"><button data-wake="1" id="wake">Accendi</button><button data-k="back">Indietro</button><button data-k="home">Home</button><button data-k="recents">Recenti</button><button data-k="notifications">Notifiche</button></div>
+<section id="screen" hidden><div class="bar"><button id="fullon" class="primary">Tutto schermo</button></div><div class="bar"><button data-wake="1" id="wake">Accendi</button><button data-k="back">Indietro</button><button data-k="home">Home</button><button data-k="recents">Recenti</button><button data-k="notifications">Notifiche</button></div>
 <div class="bar"><input id="typed" placeholder="Testo da scrivere"><button id="typego">Scrivi nel campo</button></div><p class="muted" id="screennote">Clicca per toccare, trascina per scorrere.</p>
-<img id="shot" alt="" draggable="false" style="max-width:100%;max-height:75vh;touch-action:none;border:1px solid var(--line);border-radius:12px" hidden></section>
+<img id="shot" alt="" draggable="false" style="max-width:100%;max-height:75vh;touch-action:none;border:1px solid var(--line);border-radius:12px" hidden>
+<button id="fab" title="Opzioni" hidden>☰</button><div id="fabmenu" class="card" hidden>
+<h2>Tasti</h2><div class="bar"><button data-k="back">Indietro</button><button data-k="home">Home</button><button data-k="recents">Recenti</button><button data-k="notifications">Notifiche</button><button data-k="quick">Impostazioni rapide</button><button data-k="power">Menu spegni</button></div>
+<h2>Strumenti</h2><div class="bar"><button id="fwake">Accendi schermo</button><button data-k="lock">Blocca</button><button id="ftext">Scrivi testo</button><button id="fsave">Salva schermata</button><button data-cmd="cmd/torch?on=1">Torcia sì</button><button data-cmd="cmd/torch?on=0">Torcia no</button><button data-cmd="ring">Fai suonare</button><button data-cmd="stop">Ferma suono</button></div>
+<button id="fulloff" class="primary">Esci da tutto schermo</button></div></section>
 <section id="guard" hidden><p class="muted" id="guardnote"></p><div class="card">
 <label class="row"><span>Movimento (fotocamera)</span><input type="checkbox" id="gmotion"></label><label class="row"><span>Rumore (microfono)</span><input type="checkbox" id="gnoise"></label>
 <div class="row"><span>Sensibilità</span><select id="gsens"><option value="0">Bassa</option><option value="1">Media</option><option value="2">Alta</option></select></div>
@@ -258,7 +266,7 @@ var screening=0;
 function screennote(e){el('screennote').textContent=e.message}
 function screen(run){if(run!==screening)return;if(document.hidden){setTimeout(function(){screen(run)},1000);return}
   api('GET','/api/screen/frame').then(function(r){return r.blob()}).then(function(b){if(run!==screening)return;var img=el('shot'),old=img.src;img.src=URL.createObjectURL(b);img.hidden=false;
-    if(old.indexOf('blob:')===0)URL.revokeObjectURL(old);setTimeout(function(){screen(run)},300)}).catch(function(e){if(run===screening){screennote(e);setTimeout(function(){screen(run)},2000)}})}
+    if(old.indexOf('blob:')===0)URL.revokeObjectURL(old);setTimeout(function(){screen(run)},120)}).catch(function(e){if(run===screening){screennote(e);setTimeout(function(){screen(run)},2000)}})}
 function spost(url){api('POST','/api/screen/'+url).catch(screennote)}
 Array.prototype.forEach.call(document.querySelectorAll('[data-k]'),function(b){b.onclick=function(){spost('key?k='+b.dataset.k)}});
 el('wake').onclick=function(){spost('wake')};el('typego').onclick=function(){spost('text?t='+encodeURIComponent(el('typed').value))};
@@ -267,7 +275,7 @@ function point(e){var r=el('shot').getBoundingClientRect();return {x:(e.clientX-
 el('shot').onpointerdown=function(e){e.preventDefault();el('shot').setPointerCapture(e.pointerId);down=point(e)};
 el('shot').onpointerup=function(e){if(!down)return;var a=down,b=point(e);down=null;
   if(Math.abs(a.x-b.x)+Math.abs(a.y-b.y)<0.03)spost('tap?x='+b.x+'&y='+b.y+(b.t-a.t>600?'&long=1':''));
-  else spost('swipe?x1='+a.x+'&y1='+a.y+'&x2='+b.x+'&y2='+b.y)};
+  else spost('swipe?x1='+a.x+'&y1='+a.y+'&x2='+b.x+'&y2='+b.y+'&ms='+(b.t-a.t))};
 function guardnote(e){el('guardnote').textContent=e.message}
 function guard(){json('/api/guard').then(function(d){el('gmotion').checked=d.motion;el('gnoise').checked=d.noise;el('gsens').value=d.sens;
   el('gcam').textContent='';d.cameras.forEach(function(c){var o=node('option',c.name);o.value=c.id;el('gcam').appendChild(o)});el('gcam').value=d.camera;
@@ -277,6 +285,20 @@ function gset(query){el('guardnote').textContent='';api('POST','/api/guard/set?'
 el('gmotion').onchange=function(){gset('motion='+(el('gmotion').checked?1:0))};el('gnoise').onchange=function(){gset('noise='+(el('gnoise').checked?1:0))};
 el('gsens').onchange=function(){gset('sens='+el('gsens').value)};el('gcam').onchange=function(){gset('cam='+el('gcam').value)};
 el('gclear').onclick=function(){api('POST','/api/guard/clear').then(guard).catch(guardnote)};
+function full(on){el('screen').classList.toggle('full',on);el('fab').hidden=!on;el('fabmenu').hidden=true;
+  try{if(on&&el('screen').requestFullscreen)el('screen').requestFullscreen().catch(function(){});else if(!on&&document.fullscreenElement)document.exitFullscreen()}catch(e){}}
+el('fullon').onclick=function(){full(true)};el('fulloff').onclick=function(){full(false)};
+document.addEventListener('fullscreenchange',function(){if(!document.fullscreenElement&&el('screen').classList.contains('full'))full(false)});
+var fabfrom=null,fabmoved=false;
+el('fab').onpointerdown=function(e){el('fab').setPointerCapture(e.pointerId);fabfrom={x:e.clientX-el('fab').offsetLeft,y:e.clientY-el('fab').offsetTop,sx:e.clientX,sy:e.clientY};fabmoved=false};
+el('fab').onpointermove=function(e){if(!fabfrom)return;if(Math.abs(e.clientX-fabfrom.sx)+Math.abs(e.clientY-fabfrom.sy)>8)fabmoved=true;if(!fabmoved)return;
+  el('fab').style.left=Math.max(0,Math.min(innerWidth-52,e.clientX-fabfrom.x))+'px';el('fab').style.top=Math.max(0,Math.min(innerHeight-52,e.clientY-fabfrom.y))+'px'};
+el('fab').onpointerup=function(){fabfrom=null;if(!fabmoved)el('fabmenu').hidden=!el('fabmenu').hidden};
+el('fabmenu').addEventListener('click',function(e){if(e.target.tagName==='BUTTON')el('fabmenu').hidden=true});
+el('fwake').onclick=function(){spost('wake')};
+el('ftext').onclick=function(){var t=prompt('Testo da scrivere (tocca prima il campo)');if(t!==null)spost('text?t='+encodeURIComponent(t))};
+el('fsave').onclick=function(){if(!el('shot').src)return;var a=node('a');a.href=el('shot').src;a.download='schermo.jpg';a.click()};
+Array.prototype.forEach.call(document.querySelectorAll('[data-cmd]'),function(b){b.onclick=function(){api('POST','/api/'+b.dataset.cmd).catch(screennote)}});
 function embed(k){document.body.classList.add('embed');save(k);load();document.querySelector('[data-v=files]').click()}
 el('torch').onclick=function(){post('/api/cmd/torch?on='+(torchOn?0:1))};
 el('vibrate').onclick=function(){post('/api/cmd/vibrate')};

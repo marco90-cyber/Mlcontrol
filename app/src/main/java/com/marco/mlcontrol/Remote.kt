@@ -1,5 +1,32 @@
 package com.marco.mlcontrol
 
+import android.content.ContentValues
+import android.provider.MediaStore
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlin.math.roundToInt
 import android.Manifest
 import android.content.Intent
 import android.graphics.Bitmap
@@ -142,6 +169,7 @@ fun ScreenPage() {
     var error by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
     val send = rememberSend { note = it }
+    var full by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -149,12 +177,14 @@ fun ScreenPage() {
                 runCatching { withContext(Dispatchers.IO) { picture(callBytes(ctx, "/api/screen/frame")) } }
                     .onSuccess { shot = it; error = "" }
                     .onFailure { error = it.message ?: "Telefono non raggiungibile"; delay(2000) }
-                delay(300)
+                delay(120)
             }
         }
     }
+    if (full) FullScreen(shot, error.ifEmpty { note }, send) { full = false }
     Note(error.ifEmpty { note })
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button({ full = true }, Modifier.fillMaxWidth()) { Text("Tutto schermo: usalo come un telefono") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ send("/api/screen/wake") }) { Text("Accendi") }
             OutlinedButton({ send("/api/screen/key?k=back") }) { Text("Indietro") }
@@ -186,6 +216,158 @@ fun ScreenPage() {
         }
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Testo da scrivere") })
         Button({ send("/api/screen/text?t=" + URLEncoder.encode(text, "UTF-8")) }) { Text("Scrivi nel campo") }
+    }
+}
+
+/** Salva la schermata vista in Immagini/MLControl su questo telefono. */
+private fun save(ctx: android.content.Context, image: Bitmap): String {
+    if (Build.VERSION.SDK_INT < 29) return "Serve Android 10 su questo telefono"
+    return runCatching {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "schermo-${System.currentTimeMillis()}.jpg")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MLControl")
+        }
+        val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        ctx.contentResolver.openOutputStream(uri)!!.use { image.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        "Schermata salvata in Immagini/MLControl"
+    }.getOrDefault("Schermata non salvata")
+}
+
+/**
+ * Lo schermo del telefono controllato a tutto schermo: si tocca e si scorre come un telefono.
+ * Il pulsante tondo, che si può spostare, apre tasti, strumenti e l'uscita.
+ */
+@Composable
+private fun FullScreen(shot: Bitmap?, message: String, send: (String) -> Unit, exit: () -> Unit) {
+    val ctx = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    var writing by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf("") }
+    var button by remember { mutableStateOf(Offset(24f, 200f)) }
+    var area by remember { mutableStateOf(IntSize.Zero) }
+    fun key(k: String) = send("/api/screen/key?k=$k")
+
+    // il tasto Indietro di questo telefono vale come Indietro su quello controllato
+    Dialog(
+        onDismissRequest = { if (menu) menu = false else key("back") },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)
+    ) {
+        val view = LocalView.current
+        DisposableEffect(view) {
+            view.keepScreenOn = true
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).apply {
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsetsCompat.Type.systemBars())
+                }
+            }
+            onDispose { view.keepScreenOn = false }
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black).onSizeChanged { area = it }, contentAlignment = Alignment.Center) {
+            shot?.let {
+                Image(
+                    it.asImageBitmap(), "Schermo del telefono",
+                    Modifier.aspectRatio(it.width.toFloat() / it.height).pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            var last = down
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { c -> c.id == down.id } ?: break
+                                change.consume()
+                                last = change
+                                if (!change.pressed) break
+                            }
+                            val ms = last.uptimeMillis - down.uptimeMillis
+                            val from = down.position
+                            val to = last.position
+                            val w = size.width.toFloat()
+                            val h = size.height.toFloat()
+                            if ((to - from).getDistance() < viewConfiguration.touchSlop * 2) {
+                                send("/api/screen/tap?x=${from.x / w}&y=${from.y / h}" + if (ms > 500) "&long=1" else "")
+                            } else {
+                                send("/api/screen/swipe?x1=${from.x / w}&y1=${from.y / h}&x2=${to.x / w}&y2=${to.y / h}&ms=$ms")
+                            }
+                        }
+                    },
+                    contentScale = ContentScale.FillBounds
+                )
+            } ?: CircularProgressIndicator()
+
+            val note = message.ifEmpty { saved }
+            if (note.isNotEmpty()) Surface(Modifier.align(Alignment.TopCenter).padding(32.dp), shape = MaterialTheme.shapes.medium) {
+                Text(note, Modifier.padding(12.dp))
+            }
+
+            FloatingActionButton(
+                onClick = { menu = !menu },
+                modifier = Modifier.align(Alignment.TopStart)
+                    .offset { IntOffset(button.x.roundToInt(), button.y.roundToInt()) }
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            button = Offset(
+                                (button.x + drag.x).coerceIn(0f, (area.width - size.width).coerceAtLeast(0).toFloat()),
+                                (button.y + drag.y).coerceIn(0f, (area.height - size.height).coerceAtLeast(0).toFloat())
+                            )
+                        }
+                    }
+            ) { Icon(if (menu) Icons.Outlined.Close else Icons.Outlined.Widgets, "Opzioni") }
+
+            if (menu) Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp), shape = MaterialTheme.shapes.large) {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    @Composable
+                    fun Group(title: String, items: List<Triple<String, ImageVector, () -> Unit>>) {
+                        Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 6.dp))
+                        items.chunked(3).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { (name, icon, action) ->
+                                    TextButton({ menu = false; saved = ""; action() }, Modifier.weight(1f)) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(icon, null)
+                                            Text(name, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                    Group("Tasti", listOf(
+                        Triple("Indietro", Icons.Outlined.ArrowBack) { key("back") },
+                        Triple("Home", Icons.Outlined.Home) { key("home") },
+                        Triple("Recenti", Icons.Outlined.ViewCarousel) { key("recents") },
+                        Triple("Notifiche", Icons.Outlined.Notifications) { key("notifications") },
+                        Triple("Impostazioni rapide", Icons.Outlined.Tune) { key("quick") },
+                        Triple("Menu spegni", Icons.Outlined.PowerSettingsNew) { key("power") }
+                    ))
+                    Group("Strumenti", listOf(
+                        Triple("Accendi schermo", Icons.Outlined.LightMode) { send("/api/screen/wake") },
+                        Triple("Blocca", Icons.Outlined.Lock) { key("lock") },
+                        Triple("Scrivi testo", Icons.Outlined.Keyboard) { writing = true },
+                        Triple("Salva schermata", Icons.Outlined.PhotoCamera) { shot?.let { saved = save(ctx, it) } },
+                        Triple("Torcia sì", Icons.Outlined.FlashlightOn) { send("/api/cmd/torch?on=1") },
+                        Triple("Torcia no", Icons.Outlined.FlashlightOff) { send("/api/cmd/torch?on=0") },
+                        Triple("Fai suonare", Icons.Outlined.NotificationsActive) { send("/api/ring") },
+                        Triple("Ferma suono", Icons.Outlined.NotificationsOff) { send("/api/stop") }
+                    ))
+                    Button({ exit() }, Modifier.fillMaxWidth()) { Text("Esci da tutto schermo") }
+                }
+            }
+        }
+        if (writing) AlertDialog(
+            onDismissRequest = { writing = false },
+            title = { Text("Scrivi sul telefono") },
+            text = { OutlinedTextField(text, { text = it }, label = { Text("Tocca prima il campo di testo") }) },
+            confirmButton = {
+                TextButton({
+                    send("/api/screen/text?t=" + URLEncoder.encode(text, "UTF-8"))
+                    writing = false
+                }) { Text("Scrivi") }
+            },
+            dismissButton = { TextButton({ writing = false }) { Text("Annulla") } }
+        )
     }
 }
 
