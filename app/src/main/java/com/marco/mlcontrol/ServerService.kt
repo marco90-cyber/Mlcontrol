@@ -46,6 +46,8 @@ class ServerService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var server: WebServer? = null
     private var camera: Camera? = null
+    private var mic: Mic? = null
+    private var commands: Commands? = null
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
     private var player: MediaPlayer? = null
@@ -112,8 +114,10 @@ class ServerService : Service() {
         val place = if (fromBoot) hasBackgroundLocation(this) else hasLocation(this)
         // la fotocamera si può attivare solo con l'app aperta, non all'accensione
         val useCamera = !fromBoot && prefs(this).getBoolean("camera", false) && hasCamera(this)
-        goForeground(place, useCamera)
+        val useMic = !fromBoot && prefs(this).getBoolean("mic", false) && hasMic(this)
+        goForeground(place, useCamera, useMic)
         if (useCamera) camera?.ready = true
+        if (useMic) mic?.ready = true
         if (server != null) {
             // app riaperta: aggiunge la posizione se all'accensione mancava
             if (place) watchLocation()
@@ -123,12 +127,20 @@ class ServerService : Service() {
         val browser = FileBrowser(this)
         val eye = Camera(this, ::showWatching).apply { ready = useCamera }
         camera = eye
+        val ear = Mic(this, ::showListening).apply { ready = useMic }
+        mic = ear
+        val remote = Commands(this)
+        commands = remote
         val web = WebServer(
             { accessKey(this) },
             { snapshot(this).toString() },
             { on -> main.post { if (on) startRing() else stopRing() } },
             browser::handle,
-            eye::handle
+            eye::handle,
+            remote::handle,
+            ear::handle,
+            { AccessLog.all(this).toString() },
+            { ip, method, path, query, ok -> AccessLog.request(this, ip, method, path, query, ok) }
         )
         if (runCatching { web.start() }.isFailure) {
             web.stop()
@@ -150,18 +162,20 @@ class ServerService : Service() {
         else nm.cancel(3)
     }
 
-    private fun goForeground(withLocation: Boolean, withCamera: Boolean) {
+    private fun showListening(on: Boolean) {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (on) nm.notify(4, notification(this, "Microfono", "Microfono in ascolto da remoto", "Qualcuno sta ascoltando con la tua chiave", high = true))
+        else nm.cancel(4)
+    }
+
+    private fun goForeground(withLocation: Boolean, withCamera: Boolean, withMic: Boolean) {
         val note = notification(this, "Accesso remoto", "MLControl attivo", "Questo telefono è visibile con la chiave di accesso")
-        if (Build.VERSION.SDK_INT >= 34) {
-            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            if (withLocation) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            if (withCamera) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            startForeground(1, note, type)
-        } else if (Build.VERSION.SDK_INT >= 30 && withCamera) {
-            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-            if (withLocation) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            startForeground(1, note, type)
-        } else startForeground(1, note)
+        var type = 0
+        if (Build.VERSION.SDK_INT >= 34) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        if (Build.VERSION.SDK_INT >= 29 && withLocation) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        if (Build.VERSION.SDK_INT >= 30 && withCamera) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        if (Build.VERSION.SDK_INT >= 30 && withMic) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (Build.VERSION.SDK_INT >= 29 && type != 0) startForeground(1, note, type) else startForeground(1, note)
     }
 
     @SuppressLint("WakelockTimeout")
@@ -230,6 +244,10 @@ class ServerService : Service() {
         server?.stop()
         server = null
         camera?.release()
+        mic?.release()
+        mic = null
+        commands?.release()
+        commands = null
         camera = null
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(listener) }
         wake?.takeIf { it.isHeld }?.release()

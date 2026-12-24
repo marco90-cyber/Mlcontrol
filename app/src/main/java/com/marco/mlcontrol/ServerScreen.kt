@@ -92,6 +92,12 @@ private fun ServerScreen() {
         tick++
         if (ServerService.running.value) start()
     }
+    var mic by remember { mutableStateOf(prefs(ctx).getBoolean("mic", false)) }
+    val micAccess = remember(tick) { hasMic(ctx) }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        tick++
+        if (ServerService.running.value) start()
+    }
     val fileAccess = remember(tick) { hasFileAccess(ctx) }
     fun askFiles() {
         if (Build.VERSION.SDK_INT >= 30) ctx.startActivity(
@@ -150,6 +156,16 @@ private fun ServerScreen() {
             }
             if (camera && !cameraAccess) MLNavRow("Permesso fotocamera", "Da concedere") { askCamera.launch(Manifest.permission.CAMERA) }
         }
+        MLGroup("Microfono") {
+            MLSwitchRow("Microfono da remoto", "Ascolto dal vivo; una notifica avvisa mentre è in uso", mic) {
+                mic = it
+                prefs(ctx).edit().putBoolean("mic", it).apply()
+                if (it && !micAccess) askMic.launch(Manifest.permission.RECORD_AUDIO)
+                else if (running) start()
+            }
+            if (mic && !micAccess) MLNavRow("Permesso microfono", "Da concedere") { askMic.launch(Manifest.permission.RECORD_AUDIO) }
+        }
+        MLGroup("Registro accessi") { LogRows(remember(tick) { AccessLog.all(ctx) }) }
         MLGroup("Permessi") {
             MLNavRow("Posizione e notifiche", if (location) "Posizione concessa" else "Da concedere") { permissions() }
             if (Build.VERSION.SDK_INT >= 29 && location) {

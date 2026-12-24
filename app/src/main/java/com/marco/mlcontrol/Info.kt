@@ -228,6 +228,7 @@ fun snapshot(ctx: Context): JSONObject {
         .put(service("Posizione", hasLocation(ctx), "Concessa", "Da concedere", needed = true))
         .put(service("Utilizzo delle app", hasUsageAccess(ctx), "Concesso", "Da concedere", needed = true))
         .put(service("Accesso ai file", filesOn, "Attivo", "Spento"))
+        .put(service("Microfono da remoto", prefs(ctx).getBoolean("mic", false) && hasMic(ctx), "Attivo", "Spento"))
         .put(service("Fotocamera da remoto", prefs(ctx).getBoolean("camera", false) && hasCamera(ctx), "Attiva", "Spenta"))
         .put(service("Avvio automatico", prefs(ctx).getBoolean("autostart", false), "Attivo", "Spento"))
     val list = (0 until services.length()).map { services.getJSONObject(it) }

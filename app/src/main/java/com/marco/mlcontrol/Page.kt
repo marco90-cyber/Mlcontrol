@@ -48,7 +48,7 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <div id="app" hidden>
 <aside><b>MLControl</b>
 <button data-v="home" class="on">Panoramica</button><button data-v="info">Dettagli</button>
-<button data-v="apps">App</button><button data-v="files">File</button><button data-v="camera">Camera</button><button id="out">Esci</button></aside>
+<button data-v="apps">App</button><button data-v="files">File</button><button data-v="camera">Camera</button><button data-v="cmd">Comandi</button><button data-v="log">Registro</button><button id="out">Esci</button></aside>
 <main><h1 id="title">Panoramica</h1><p class="sub"><span id="phone"></span> <span id="status"></span></p>
 <section id="home"><div class="bar"><button id="ring" class="primary">Fai suonare</button><button id="stop">Ferma</button>
 <a class="b" id="map" target="_blank" rel="noreferrer" hidden>Apri la mappa</a></div>
@@ -66,6 +66,13 @@ td button,td a.b{padding:4px 9px;margin-left:4px}
 <p class="muted">Trascina qui i file per caricarli. Le cartelle si scaricano in zip.</p></section>
 <section id="camera" hidden><div class="bar"><select id="cams"></select><button id="watch" class="primary">Guarda</button></div>
 <p id="camstate" class="muted"></p><img id="view" alt="" style="max-width:100%;max-height:75vh;border-radius:12px" hidden></section>
+<section id="cmd" hidden><p id="cmdstate" class="muted"></p>
+<div class="bar"><button id="torch">Accendi torcia</button><button id="vibrate">Vibra</button></div>
+<div class="card" id="volumes"></div>
+<div class="card"><h2>Messaggio sul telefono</h2><div class="bar"><input id="msg" style="flex:1;min-width:200px" maxlength="500">
+<label><input type="checkbox" id="speak"> leggi ad alta voce</label><button id="send" class="primary">Invia</button></div></div>
+<div class="card"><h2>Microfono</h2><button id="listen">Ascolta</button> <span class="muted" id="micstate"></span></div></section>
+<section id="log" hidden></section>
 </main></div>
 <script>
 var el=function(i){return document.getElementById(i)};
@@ -84,7 +91,7 @@ function spark(series,fixed){
     var line=document.createElementNS(ns,'polyline');line.setAttribute('points',pts);line.setAttribute('style','fill:none;stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke');svg.appendChild(line)});
   return svg}
 function show(on){el('app').hidden=!on;el('login').hidden=on}
-function logout(msg){unwatch();save('');show(false);el('bad').textContent=msg||''}
+function logout(msg){unwatch();unlisten();save('');show(false);el('bad').textContent=msg||''}
 function api(method,url,body){return fetch(url,{method:method,headers:{'X-Key':key},body:body}).then(function(r){
   if(r.status===401){logout('Chiave errata');throw new Error('Chiave errata')}
   if(!r.ok)return r.text().then(function(t){throw new Error(t)});
@@ -147,10 +154,44 @@ function cameras(){el('camstate').textContent='';
   }).catch(function(e){el('camstate').textContent=e.message})}
 el('watch').onclick=function(){if(el('watch').textContent==='Ferma'){unwatch();return}watching++;el('watch').textContent='Ferma';frame(watching)};
 el('cams').onchange=function(){if(el('watch').textContent==='Ferma'){watching++;frame(watching)}};
-var names={home:'Panoramica',info:'Dettagli',apps:'App',files:'File',camera:'Camera'};
+var audio=null,abort=null,torchOn=false;
+function cmdfail(e){el('cmdstate').textContent=e.message}
+function post(url){return api('POST',url).then(function(){el('cmdstate').textContent='Fatto';commands()}).catch(cmdfail)}
+function commands(){api('GET','/api/cmd/state').then(function(r){return r.json()}).then(function(s){
+  torchOn=s.torch;el('torch').textContent=torchOn?'Spegni torcia':'Accendi torcia';
+  var box=el('volumes');box.textContent='';box.appendChild(node('h2','Volume'));
+  s.volumes.forEach(function(v){var row=node('div',null,'row'),input=node('input');input.type='range';input.min=0;input.max=v.max;input.value=v.value;
+    input.onchange=function(){post('/api/cmd/volume?stream='+v.id+'&value='+input.value)};
+    row.appendChild(node('span',v.name));row.appendChild(input);box.appendChild(row)})}).catch(cmdfail)}
+function unlisten(){if(abort)abort.abort();abort=null;if(audio)audio.close();audio=null;el('listen').textContent='Ascolta'}
+function listen(){
+  audio=new (window.AudioContext||window.webkitAudioContext)();abort=new AbortController();
+  var ctx=audio,next=0,rest=new Uint8Array(0);el('listen').textContent='Ferma';el('micstate').textContent='';
+  fetch('/api/mic',{headers:{'X-Key':key},signal:abort.signal}).then(function(r){
+    if(!r.ok)return r.text().then(function(t){throw new Error(t)});
+    var reader=r.body.getReader();
+    function read(){return reader.read().then(function(x){
+      if(x.done||ctx!==audio){if(ctx===audio)unlisten();return}
+      var all=new Uint8Array(rest.length+x.value.length);all.set(rest);all.set(x.value,rest.length);
+      var n=Math.floor(all.length/2);rest=all.slice(n*2);
+      if(n){var buf=ctx.createBuffer(1,n,16000),data=buf.getChannelData(0),view=new DataView(all.buffer);
+        for(var i=0;i<n;i++)data[i]=view.getInt16(i*2,true)/32768;
+        var src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
+        if(next<ctx.currentTime||next>ctx.currentTime+1)next=ctx.currentTime+0.1;src.start(next);next+=buf.duration}
+      return read()})}
+    return read()}).catch(function(e){if(ctx===audio){el('micstate').textContent=e.message;unlisten()}})}
+function history(){api('GET','/api/log').then(function(r){return r.json()}).then(function(list){
+  el('log').textContent='';var rows=list.reverse().map(function(x){return [new Date(x.time).toLocaleString('it-IT')+' · '+x.ip,x.text]});
+  el('log').appendChild(card('Registro accessi',rows.length?rows:[['','Nessun accesso']]))}).catch(function(e){el('status').textContent=e.message})}
+el('torch').onclick=function(){post('/api/cmd/torch?on='+(torchOn?0:1))};
+el('vibrate').onclick=function(){post('/api/cmd/vibrate')};
+el('send').onclick=function(){var t=el('msg').value.trim();if(!t)return;
+  post('/api/cmd/message?speak='+(el('speak').checked?1:0)+'&text='+encodeURIComponent(t));el('msg').value=''};
+el('listen').onclick=function(){if(audio)unlisten();else listen()};
+var names={home:'Panoramica',info:'Dettagli',apps:'App',files:'File',camera:'Camera',cmd:'Comandi',log:'Registro'};
 Array.prototype.forEach.call(document.querySelectorAll('[data-v]'),function(b){b.onclick=function(){
   Object.keys(names).forEach(function(v){el(v).hidden=v!==b.dataset.v;document.querySelector('[data-v='+v+']').className=v===b.dataset.v?'on':''});
-  el('title').textContent=names[b.dataset.v];if(b.dataset.v==='files')files();unwatch();if(b.dataset.v==='camera')cameras()}});
+  el('title').textContent=names[b.dataset.v];if(b.dataset.v==='files')files();unwatch();unlisten();if(b.dataset.v==='camera')cameras();if(b.dataset.v==='cmd')commands();if(b.dataset.v==='log')history()}});
 el('login').onsubmit=function(e){e.preventDefault();save(el('key').value.trim().toLowerCase());el('bad').textContent='';load()};
 el('ring').onclick=function(){api('POST','/api/ring')};el('stop').onclick=function(){api('POST','/api/stop')};
 el('out').onclick=function(){logout()};

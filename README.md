@@ -16,6 +16,11 @@ Con **Accesso ai file** (spento di base) puoi sfogliare, caricare, scaricare, ri
 Con **Fotocamera da remoto** (spenta di base) puoi guardare dalle fotocamere; sul telefono compare una
 notifica mentre è in uso. Dopo un avvio automatico va prima aperta l'app.
 
+## Comandi
+
+Torcia, vibrazione, volume, messaggi (anche letti ad alta voce) e registro degli accessi.
+Il **microfono dal vivo** è spento di base e mostra una notifica mentre è in ascolto.
+
 ## Aggiornamenti
 
 In Impostazioni l'app controlla le Release di GitHub, scarica la versione nuova e la installa.

@@ -40,7 +40,11 @@ class WebServer(
     private val info: () -> String,
     private val ring: (Boolean) -> Unit,
     private val files: (Request) -> Response,
-    private val camera: (Request) -> Response
+    private val camera: (Request) -> Response,
+    private val commands: (Request) -> Response,
+    private val mic: () -> Response,
+    private val log: () -> String,
+    private val seen: (String, String, String, Map<String, String>, Boolean) -> Unit
 ) {
     private var socket: ServerSocket? = null
     private val pool = Executors.newFixedThreadPool(8)
@@ -106,10 +110,14 @@ class WebServer(
                 val (count, since) = failures[ip] ?: (0 to now)
                 if (count >= 10 && now - since < 5 * 60000) return reply(c, Response.text(429, "Troppi tentativi"))
                 if (given == null || !MessageDigest.isEqual(given.toByteArray(), key().toByteArray())) {
-                    if (given != null) failures[ip] = if (count >= 10) 1 to now else (count + 1) to now
+                    if (given != null) {
+                        failures[ip] = if (count >= 10) 1 to now else (count + 1) to now
+                        seen(ip, method, path, query, false)
+                    }
                     return reply(c, Response.text(401, "Chiave errata"))
                 }
                 failures.remove(ip)
+                seen(ip, method, path, query, true)
 
                 val length = headers["content-length"]?.toLongOrNull() ?: -1
                 val response = when {
@@ -122,6 +130,11 @@ class WebServer(
                     method == "GET" && path.startsWith("/api/camera/") ->
                         runCatching { camera(Request(method, path, query, input, length)) }
                             .getOrElse { Response.text(500, "Fotocamera non disponibile") }
+                    path.startsWith("/api/cmd/") ->
+                        runCatching { commands(Request(method, path, query, input, length)) }
+                            .getOrElse { Response.text(500, "Comando non riuscito") }
+                    method == "GET" && path == "/api/mic" -> mic()
+                    method == "GET" && path == "/api/log" -> Response.json(log())
                     else -> Response.text(404, "Non trovato")
                 }
                 reply(c, response)

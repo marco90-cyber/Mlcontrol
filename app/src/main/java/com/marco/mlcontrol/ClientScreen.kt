@@ -109,6 +109,7 @@ fun ClientHome(choose: (String) -> Unit) {
                             }
                         }
                     }
+                    RemoteControls(host)
                     MLGroup("Avvisi") {
                         MLSwitchRow("Ricevi gli avvisi", "Notifiche dal telefono controllato", ClientService.running.value) { on ->
                             val service = Intent(ctx, ClientService::class.java)
