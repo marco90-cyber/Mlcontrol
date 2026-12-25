@@ -1,5 +1,6 @@
 package com.marco.mlcontrol
 
+import android.view.WindowManager
 import android.content.ContentValues
 import android.provider.MediaStore
 import androidx.compose.foundation.background
@@ -258,6 +259,16 @@ private fun FullScreen(shot: Bitmap?, message: String, send: (String) -> Unit, e
         DisposableEffect(view) {
             view.keepScreenOn = true
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                // la finestra di un Dialog parte sotto la barra di stato: la si allarga a tutto il display
+                window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                window.attributes = window.attributes.apply {
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        fitInsetsTypes = 0
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    } else if (Build.VERSION.SDK_INT >= 28) {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
                 WindowCompat.getInsetsController(window, view).apply {
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     hide(WindowInsetsCompat.Type.systemBars())
