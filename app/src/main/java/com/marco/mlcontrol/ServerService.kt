@@ -298,6 +298,7 @@ class ServerService : Service() {
         main.removeCallbacks(sampler)
         if (running.value) serverEvents.add(this, "Server fermato")
         stopServer()
+        stopService(Intent(this, ProjectionService::class.java))
         runCatching { getSystemService(LocationManager::class.java).removeUpdates(listener) }
         wake?.takeIf { it.isHeld }?.release()
         wifi?.takeIf { it.isHeld }?.release()

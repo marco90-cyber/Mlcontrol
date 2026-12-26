@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Point
@@ -53,9 +54,10 @@ class ScreenService : AccessibilityService() {
     @Synchronized
     fun frame(): ByteArray? {
         if (Build.VERSION.SDK_INT < 30) return null
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastAt < 350) return last
-        lastAt = now
+        // si aspetta invece di rimandare la schermata già data
+        val wait = lastAt + 340 - SystemClock.elapsedRealtime()
+        if (wait > 0) Thread.sleep(wait)
+        lastAt = SystemClock.elapsedRealtime()
         val done = CountDownLatch(1)
         takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : TakeScreenshotCallback {
             override fun onSuccess(screenshot: ScreenshotResult) {
@@ -139,7 +141,7 @@ object ScreenApi {
         return when (r.method to r.path.removePrefix("/api/screen/")) {
             "GET" to "frame" -> {
                 showWatching(ctx)
-                val jpeg = service.frame() ?: return Response.text(503, "Schermata non disponibile")
+                val jpeg = ProjectionService.instance?.frame() ?: service.frame() ?: return Response.text(503, "Schermata non disponibile")
                 Response(200, "image/jpeg", emptyMap(), jpeg)
             }
             "POST" to "tap" -> done(service.touch(num("x"), num("y"), num("x"), num("y"), if (r.query["long"] == "1") 700 else 60))
@@ -164,6 +166,16 @@ object ScreenApi {
             "POST" to "text" ->
                 if (service.type(r.query["t"].orEmpty())) Response.text(200, "ok")
                 else Response.text(409, "Tocca prima un campo di testo")
+            "POST" to "fast" ->
+                if (r.query["on"] == "0") {
+                    ctx.stopService(Intent(ctx, ProjectionService::class.java))
+                    Response.text(200, "Schermo normale")
+                } else if (ProjectionService.instance != null) Response.text(200, "Schermo fluido già attivo")
+                else {
+                    wakeScreen(ctx)
+                    if (askProjection(service)) Response.text(200, "Ora tocca la conferma che vedi sullo schermo (Avvia / Intero schermo)")
+                    else Response.text(409, "Conferma non aperta")
+                }
             "POST" to "wake" -> { wakeScreen(ctx); Response.text(200, "ok") }
             else -> Response.text(404, "Non trovato")
         }

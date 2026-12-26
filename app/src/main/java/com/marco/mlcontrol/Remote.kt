@@ -178,7 +178,7 @@ fun ScreenPage() {
                 runCatching { withContext(Dispatchers.IO) { picture(callBytes(ctx, "/api/screen/frame")) } }
                     .onSuccess { shot = it; error = "" }
                     .onFailure { error = it.message ?: "Telefono non raggiungibile"; delay(2000) }
-                delay(120)
+                delay(30)
             }
         }
     }
@@ -194,6 +194,10 @@ fun ScreenPage() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ send("/api/screen/key?k=recents") }) { Text("Recenti") }
             OutlinedButton({ send("/api/screen/key?k=notifications") }) { Text("Notifiche") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ send("/api/screen/fast?on=1") }) { Text("Più fotogrammi") }
+            OutlinedButton({ send("/api/screen/fast?on=0") }) { Text("Normale") }
         }
         shot?.let {
             Image(
@@ -354,6 +358,8 @@ private fun FullScreen(shot: Bitmap?, message: String, send: (String) -> Unit, e
                         Triple("Menu spegni", Icons.Outlined.PowerSettingsNew) { key("power") }
                     ))
                     Group("Strumenti", listOf(
+                        Triple("Più fotogrammi", Icons.Outlined.Speed) { send("/api/screen/fast?on=1") },
+                        Triple("Schermo normale", Icons.Outlined.SlowMotionVideo) { send("/api/screen/fast?on=0") },
                         Triple("Accendi schermo", Icons.Outlined.LightMode) { send("/api/screen/wake") },
                         Triple("Blocca", Icons.Outlined.Lock) { key("lock") },
                         Triple("Scrivi testo", Icons.Outlined.Keyboard) { writing = true },

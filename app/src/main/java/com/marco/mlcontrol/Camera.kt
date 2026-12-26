@@ -36,6 +36,7 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
     private var focus = -1f // -1: automatico, 0..1: da lontano a vicino
     private var session = 0
     @Volatile private var latest: ByteArray? = null
+    @Volatile private var sent: ByteArray? = null
     @Volatile private var asked = 0L
     @Volatile private var viewed = 0L
 
@@ -145,8 +146,11 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
         asked = SystemClock.elapsedRealtime()
         synchronized(this) { if (current != id) open(id) }
         val end = SystemClock.elapsedRealtime() + 5000
-        while (latest == null && current == id && SystemClock.elapsedRealtime() < end) Thread.sleep(50)
-        return latest
+        while (latest == null && current == id && SystemClock.elapsedRealtime() < end) Thread.sleep(20)
+        // aspetta un fotogramma nuovo, per non mandare due volte lo stesso
+        val fresh = SystemClock.elapsedRealtime() + 300
+        while (latest === sent && current == id && SystemClock.elapsedRealtime() < fresh) Thread.sleep(5)
+        return latest.also { sent = it }
     }
 
     @SuppressLint("MissingPermission")
@@ -181,7 +185,7 @@ class Camera(private val ctx: Context, private val watching: (Boolean) -> Unit) 
                         runCatching {
                             val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                                 addTarget(images.surface)
-                                set(CaptureRequest.JPEG_QUALITY, 70.toByte())
+                                set(CaptureRequest.JPEG_QUALITY, 60.toByte())
                                 set(CaptureRequest.JPEG_ORIENTATION, info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0)
                                 tune(info, this)
                             }

@@ -82,7 +82,7 @@ fun CameraView() {
                 runCatching { withContext(Dispatchers.IO) { decode(callBytes(ctx, path)) } }
                     .onSuccess { picture = it; status = "" }
                     .onFailure { status = it.message ?: "Telefono non raggiungibile"; delay(2000) }
-                delay(200)
+                delay(20)
             }
         }
     }

@@ -64,12 +64,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}.embed aside,.embed h1,.embed .s
 <section id="info" hidden></section>
 <section id="apps" hidden><div class="bar"><button id="apk" class="primary">Installa un APK</button><input type="file" id="apkfile" accept=".apk" hidden><button id="applist">Aggiorna elenco</button><input id="appsearch" placeholder="Cerca un’app"></div>
 <p class="muted" id="appnote"></p><table><tbody id="appbody"></tbody></table><div id="usage"></div></section>
-<section id="screen" hidden><div class="bar"><button id="fullon" class="primary">Tutto schermo</button></div><div class="bar"><button data-wake="1" id="wake">Accendi</button><button data-k="back">Indietro</button><button data-k="home">Home</button><button data-k="recents">Recenti</button><button data-k="notifications">Notifiche</button></div>
+<section id="screen" hidden><div class="bar"><button id="fullon" class="primary">Tutto schermo</button></div><div class="bar"><button data-wake="1" id="wake">Accendi</button><button data-k="back">Indietro</button><button data-k="home">Home</button><button data-k="recents">Recenti</button><button data-k="notifications">Notifiche</button><button data-cmd="screen/fast?on=1">Più fotogrammi</button><button data-cmd="screen/fast?on=0">Normale</button></div>
 <div class="bar"><input id="typed" placeholder="Testo da scrivere"><button id="typego">Scrivi nel campo</button></div><p class="muted" id="screennote">Clicca per toccare, trascina per scorrere.</p>
 <img id="shot" alt="" draggable="false" style="max-width:100%;max-height:75vh;touch-action:none;border:1px solid var(--line);border-radius:12px" hidden>
 <button id="fab" title="Opzioni" hidden>☰</button><div id="fabmenu" class="card" hidden>
 <h2>Tasti</h2><div class="bar"><button data-k="back">Indietro</button><button data-k="home">Home</button><button data-k="recents">Recenti</button><button data-k="notifications">Notifiche</button><button data-k="quick">Impostazioni rapide</button><button data-k="power">Menu spegni</button></div>
-<h2>Strumenti</h2><div class="bar"><button id="fwake">Accendi schermo</button><button data-k="lock">Blocca</button><button id="ftext">Scrivi testo</button><button id="fsave">Salva schermata</button><button data-cmd="cmd/torch?on=1">Torcia sì</button><button data-cmd="cmd/torch?on=0">Torcia no</button><button data-cmd="ring">Fai suonare</button><button data-cmd="stop">Ferma suono</button></div>
+<h2>Strumenti</h2><div class="bar"><button data-cmd="screen/fast?on=1">Più fotogrammi</button><button data-cmd="screen/fast?on=0">Schermo normale</button><button id="fwake">Accendi schermo</button><button data-k="lock">Blocca</button><button id="ftext">Scrivi testo</button><button id="fsave">Salva schermata</button><button data-cmd="cmd/torch?on=1">Torcia sì</button><button data-cmd="cmd/torch?on=0">Torcia no</button><button data-cmd="ring">Fai suonare</button><button data-cmd="stop">Ferma suono</button></div>
 <button id="fulloff" class="primary">Esci da tutto schermo</button></div></section>
 <section id="guard" hidden><p class="muted" id="guardnote"></p><div class="card">
 <label class="row"><span>Movimento (fotocamera)</span><input type="checkbox" id="gmotion"></label><label class="row"><span>Rumore (microfono)</span><input type="checkbox" id="gnoise"></label>
@@ -176,7 +176,7 @@ function frame(run){
   if(run!==watching)return;
   if(document.hidden){setTimeout(function(){frame(run)},1000);return}
   api('GET','/api/camera/frame?id='+encodeURIComponent(el('cams').value)+'&zoom='+el('zoom').value+'&ev='+el('ev').value+'&focus='+(el('fmode').value==='manual'?el('focus').value:-1)).then(function(r){return r.blob()}).then(createImageBitmap).then(function(pic){
-    if(run!==watching)return;draw(pic);el('view').hidden=false;el('camstate').textContent='';setTimeout(function(){frame(run)},200)
+    if(run!==watching)return;draw(pic);el('view').hidden=false;el('camstate').textContent='';setTimeout(function(){frame(run)},20)
   }).catch(function(e){if(run===watching){el('camstate').textContent=e.message;setTimeout(function(){frame(run)},2000)}})}
 var turn=0,lenses=[],last=null;
 function draw(pic){var c=el('view'),side=turn%180!==0;last=pic;c.width=side?pic.height:pic.width;c.height=side?pic.width:pic.height;
@@ -266,7 +266,7 @@ var screening=0;
 function screennote(e){el('screennote').textContent=e.message}
 function screen(run){if(run!==screening)return;if(document.hidden){setTimeout(function(){screen(run)},1000);return}
   api('GET','/api/screen/frame').then(function(r){return r.blob()}).then(function(b){if(run!==screening)return;var img=el('shot'),old=img.src;img.src=URL.createObjectURL(b);img.hidden=false;
-    if(old.indexOf('blob:')===0)URL.revokeObjectURL(old);setTimeout(function(){screen(run)},120)}).catch(function(e){if(run===screening){screennote(e);setTimeout(function(){screen(run)},2000)}})}
+    if(old.indexOf('blob:')===0)URL.revokeObjectURL(old);setTimeout(function(){screen(run)},30)}).catch(function(e){if(run===screening){screennote(e);setTimeout(function(){screen(run)},2000)}})}
 function spost(url){api('POST','/api/screen/'+url).catch(screennote)}
 Array.prototype.forEach.call(document.querySelectorAll('[data-k]'),function(b){b.onclick=function(){spost('key?k='+b.dataset.k)}});
 el('wake').onclick=function(){spost('wake')};el('typego').onclick=function(){spost('text?t='+encodeURIComponent(el('typed').value))};
@@ -298,7 +298,7 @@ el('fabmenu').addEventListener('click',function(e){if(e.target.tagName==='BUTTON
 el('fwake').onclick=function(){spost('wake')};
 el('ftext').onclick=function(){var t=prompt('Testo da scrivere (tocca prima il campo)');if(t!==null)spost('text?t='+encodeURIComponent(t))};
 el('fsave').onclick=function(){if(!el('shot').src)return;var a=node('a');a.href=el('shot').src;a.download='schermo.jpg';a.click()};
-Array.prototype.forEach.call(document.querySelectorAll('[data-cmd]'),function(b){b.onclick=function(){api('POST','/api/'+b.dataset.cmd).catch(screennote)}});
+Array.prototype.forEach.call(document.querySelectorAll('[data-cmd]'),function(b){b.onclick=function(){api('POST','/api/'+b.dataset.cmd).then(function(r){return r.text()}).then(function(t){if(t!=='ok')el('screennote').textContent=t}).catch(screennote)}});
 function embed(k){document.body.classList.add('embed');save(k);load();document.querySelector('[data-v=files]').click()}
 el('torch').onclick=function(){post('/api/cmd/torch?on='+(torchOn?0:1))};
 el('vibrate').onclick=function(){post('/api/cmd/vibrate')};
