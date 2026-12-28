@@ -167,7 +167,7 @@ fun MicControl() {
 fun UpdateControl() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var remote by remember { mutableStateOf("Tocca per aggiornare MLControl sul telefono") }
+    var remote by remember { mutableStateOf("Tocca per aggiornare MlServer sul telefono") }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -178,7 +178,7 @@ fun UpdateControl() {
             delay(5000)
         }
     }
-    MLGroup("Telefono controllato") {
+    MLGroup("MlServer sul telefono controllato") {
         MLNavRow("Aggiorna da remoto", remote) {
             scope.launch {
                 runCatching { withContext(Dispatchers.IO) { call(ctx, "/api/cmd/update", post = true) } }

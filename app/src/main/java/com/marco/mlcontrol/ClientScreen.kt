@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
-fun ClientHome(choose: (String) -> Unit) {
+fun ClientHome() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var current by remember { Servers.all(ctx); mutableStateOf(Servers.current(ctx)) }
@@ -143,7 +143,7 @@ fun ClientHome(choose: (String) -> Unit) {
                     data?.let { Overview(it) }
                 }
             }
-            tab == 2 -> SettingsScreen("client", choose, null)
+            tab == 2 -> SettingsScreen()
             connected && page == "files" -> RemoteFiles { page = "" }
             connected && page.isNotEmpty() -> key(current, page) {
                 val title = categories.firstOrNull { it.id == page }?.name ?: "I miei telefoni"

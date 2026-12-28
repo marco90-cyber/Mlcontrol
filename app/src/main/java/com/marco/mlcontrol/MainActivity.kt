@@ -1,24 +1,17 @@
 package com.marco.mlcontrol
 
-import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import com.marco.mltheme.MLSettingsScaffold
 import com.marco.mltheme.MLTheme
 import com.marco.mltheme.MLThemeSettings
 
@@ -70,46 +63,25 @@ private fun AutoUpdate() {
 @Composable
 private fun App() {
     val ctx = LocalContext.current
-    var mode by remember { mutableStateOf(prefs(ctx).getString("mode", null)) }
-    fun choose(value: String) {
-        if (value == mode) return
-        ctx.stopService(Intent(ctx, ServerService::class.java))
-        ctx.stopService(Intent(ctx, ClientService::class.java))
-        prefs(ctx).edit().putString("mode", value).apply()
-        mode = value
-    }
+    // chi usava questo telefono come server viene avvisato: quella parte ora è in MlServer
+    var wasServer by remember { mutableStateOf(prefs(ctx).getString("mode", null) == "server") }
     AutoUpdate()
-    when (mode) {
-        "server" -> ServerHome(::choose)
-        "client" -> ClientHome(::choose)
-        else -> Welcome(::choose)
-    }
-}
-
-@Composable
-private fun Welcome(choose: (String) -> Unit) {
-    var settings by rememberSaveable { mutableStateOf(false) }
-    if (settings) {
-        BackHandler { settings = false }
-        SettingsScreen(null, choose) { settings = false }
-        return
-    }
-    MLSettingsScaffold("MLControl", onBack = null, actions = {
-        IconButton(onClick = { settings = true }) { Icon(Icons.Outlined.Settings, "Impostazioni") }
-    }) {
-        Text(
-            "Come vuoi usare questo dispositivo?",
-            Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-            style = MaterialTheme.typography.titleMedium
-        )
-        ChoiceCard("Server", "È il telefono da controllare: mostra le sue informazioni a te", Icons.Outlined.PhoneAndroid, false) {
-            choose("server")
+    ClientHome()
+    if (wasServer) {
+        fun close() {
+            prefs(ctx).edit().remove("mode").apply()
+            wasServer = false
         }
-        ChoiceCard("Client", "Da qui controlli un altro telefono", Icons.Outlined.Devices, false) { choose("client") }
-        Text(
-            "Puoi cambiare scelta quando vuoi dalle Impostazioni.",
-            Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Il server ora è in MlServer") },
+            text = { Text("MLControl adesso serve solo per controllare. Per rendere controllabile questo telefono installa MlServer.") },
+            confirmButton = {
+                Button(onClick = {
+                    AppUpdate.openPage(ctx, "https://github.com/marco90-cyber/MlServer/releases/latest")
+                }) { Text("Scarica MlServer") }
+            },
+            dismissButton = { TextButton(onClick = { close() }) { Text("Ho capito") } }
         )
     }
 }

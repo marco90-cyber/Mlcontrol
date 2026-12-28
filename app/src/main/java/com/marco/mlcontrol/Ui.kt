@@ -14,30 +14,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** Riquadro grande per scegliere tra Server e Client. */
-@Composable
-fun ChoiceCard(title: String, text: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        shape = RoundedCornerShape(28.dp),
-        color = if (selected) c.primaryContainer else c.surfaceContainerHigh,
-        border = if (selected) BorderStroke(2.dp, c.primary) else null
-    ) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(Modifier.size(56.dp), CircleShape, c.primary, c.onPrimary) {
-                Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(28.dp)) }
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
-            }
-            if (selected) Icon(Icons.Filled.CheckCircle, "Scelto", tint = c.primary)
-        }
-    }
-}
-
 @Composable
 fun HeroCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
