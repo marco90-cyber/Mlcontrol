@@ -25,25 +25,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-
-@Composable
-fun LogRows(log: JSONArray) {
-    val format = remember { SimpleDateFormat("dd/MM HH:mm", Locale.ITALY) }
-    if (log.length() == 0) Text("Nessun accesso", Modifier.fillMaxWidth().padding(20.dp))
-    for (i in log.length() - 1 downTo maxOf(0, log.length() - 15)) {
-        val e = log.getJSONObject(i)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Text(format.format(Date(e.getLong("time"))) + " · " + e.getString("ip"), style = MaterialTheme.typography.labelMedium)
-            Text(e.getString("text"))
-        }
-    }
-}
 
 /** Riproduce l'audio del telefono controllato finché la coroutine è attiva. */
 private suspend fun listen(ctx: Context) = withContext(Dispatchers.IO) {

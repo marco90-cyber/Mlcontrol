@@ -1,15 +1,15 @@
 package com.marco.mlcontrol
 
-import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.marco.mltheme.MLGroup
-import com.marco.mltheme.MLNavRow
-import com.marco.mltheme.MLSwitchRow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,16 +56,22 @@ fun JournalGroup(title: String, log: JSONArray) {
     }
 }
 
-/** Legge [path] ogni cinque secondi finché la pagina è aperta. */
+/** Legge [path] ogni cinque secondi finché la pagina è aperta e l'app è in primo piano. */
 @Composable
-private fun poll(api: Api, path: String, tick: Int, onError: (String) -> Unit): JSONObject? {
+fun poll(api: Api, path: String, tick: Int, onError: (String) -> Unit): JSONObject? {
     var data by remember { mutableStateOf<JSONObject?>(null) }
+    val owner = LocalLifecycleOwner.current
     LaunchedEffect(tick) {
-        while (true) {
-            runCatching { withContext(Dispatchers.IO) { JSONObject(api(path, false)) } }
-                .onSuccess { data = it; onError("") }
-                .onFailure { onError(it.message ?: "Telefono non raggiungibile") }
-            delay(5000)
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                runCatching { withContext(Dispatchers.IO) { JSONObject(api(path, false)) } }
+                    .onSuccess { data = it; onError("") }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        onError(it.message ?: "Telefono non raggiungibile")
+                    }
+                delay(5000)
+            }
         }
     }
     return data
@@ -103,50 +109,5 @@ fun NetworkPage(api: Api) {
     data?.let {
         InfoGroups(it.getJSONArray("sections"))
         JournalGroup("Cronologia disconnessioni", it.getJSONArray("history"))
-    }
-}
-
-@Composable
-fun CenterPage(api: Api) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var problem by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var tick by remember { mutableIntStateOf(0) }
-    val data = poll(api, "/api/server", tick) { problem = it }
-
-    fun send(path: String, post: Boolean, done: (String) -> Unit) {
-        scope.launch {
-            runCatching { withContext(Dispatchers.IO) { api(path, post) } }
-                .onSuccess { done(it); tick++ }
-                .onFailure { note = it.message ?: "Non riuscito" }
-        }
-    }
-
-    if (problem.isNotEmpty()) Text(problem, Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.error)
-    MLGroup("Servizio e diagnostica") {
-        MLNavRow("Riavvia il servizio", note.ifEmpty { "Solo MLControl, il telefono non si riavvia" }) {
-            send("/api/server/restart", true) { note = it }
-        }
-        MLNavRow("Condividi il rapporto", "Stato, rete, eventi e disconnessioni") {
-            send("/api/server/report", false) { report ->
-                val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
-                ctx.startActivity(Intent.createChooser(share, "Rapporto MLControl"))
-            }
-        }
-    }
-    data?.let { d ->
-        InfoGroups(d.getJSONArray("sections"))
-        val alerts = d.getJSONArray("alerts")
-        MLGroup("Avvisi automatici") {
-            for (i in 0 until alerts.length()) {
-                val a = alerts.getJSONObject(i)
-                MLSwitchRow(a.getString("name"), "", a.getBoolean("on")) { on ->
-                    send("/api/server/alert?id=${a.getString("id")}&on=${if (on) 1 else 0}", true) {}
-                }
-            }
-        }
-        JournalGroup("Registro eventi", d.getJSONArray("events"))
-        MLGroup("Attività e accessi") { LogRows(d.getJSONArray("access")) }
     }
 }
