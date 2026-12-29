@@ -47,15 +47,19 @@ import kotlin.math.roundToInt
 /** Un fotogramma già raddrizzato; [dark] se non si vede quasi niente. */
 private class Frame(val image: Bitmap, val dark: Boolean)
 
-/** Decodifica e ruota una volta sola, fuori dal thread della grafica. */
-private fun decode(bytes: ByteArray, rotation: Int): Frame {
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Immagine non valida")
-    val angle = rotation + when (ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)) {
+/** Gradi di rotazione segnati nel JPEG. */
+internal fun exifAngle(bytes: ByteArray) =
+    when (ExifInterface(bytes.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)) {
         ExifInterface.ORIENTATION_ROTATE_90 -> 90
         ExifInterface.ORIENTATION_ROTATE_180 -> 180
         ExifInterface.ORIENTATION_ROTATE_270 -> 270
         else -> 0
     }
+
+/** Decodifica e ruota una volta sola, fuori dal thread della grafica. */
+private fun decode(bytes: ByteArray, rotation: Int): Frame {
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Immagine non valida")
+    val angle = rotation + exifAngle(bytes)
     var light = 0
     for (i in 0 until 400) {
         val c = bitmap.getPixel((i % 20 * 2 + 1) * bitmap.width / 40, (i / 20 * 2 + 1) * bitmap.height / 40)
@@ -264,12 +268,11 @@ fun CameraView() {
             }
         }
 
-        // mirino: sempre presente, così la pagina non salta quando la fotocamera parte
-        val tallest = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
-        val ratio = frame?.let { it.image.width.toFloat() / it.image.height } ?: 1f
+        // mirino ad altezza fissa: i cursori restano fermi e visibili anche se l'immagine cambia verso
+        val tall = (LocalConfiguration.current.screenHeightDp * 0.36f).coerceAtLeast(240f).dp
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.heightIn(max = tallest).aspectRatio(ratio).clip(RoundedCornerShape(28.dp)).background(Color(0xFF1B1B1F)),
+                Modifier.fillMaxWidth().height(tall).clip(RoundedCornerShape(28.dp)).background(Color(0xFF1B1B1F)),
                 contentAlignment = Alignment.Center
             ) {
                 Picture(Modifier.fillMaxSize())

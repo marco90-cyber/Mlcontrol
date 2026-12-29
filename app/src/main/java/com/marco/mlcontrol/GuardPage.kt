@@ -45,7 +45,10 @@ import java.util.Locale
 private fun guardPhoto(ctx: Context, id: Long, small: Boolean): Bitmap {
     val bytes = callBytes(ctx, "/api/guard/photo?id=$id")
     val options = BitmapFactory.Options().apply { inSampleSize = if (small) 4 else 1 }
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: error("Immagine non valida")
+    val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: error("Immagine non valida")
+    val angle = exifAngle(bytes)
+    return if (angle == 0) image
+    else Bitmap.createBitmap(image, 0, 0, image.width, image.height, android.graphics.Matrix().apply { postRotate(angle.toFloat()) }, true)
 }
 
 /** Interruttore che riceve gli avvisi del telefono controllato come notifiche su questo. */
