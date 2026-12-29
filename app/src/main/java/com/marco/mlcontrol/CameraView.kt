@@ -98,7 +98,7 @@ private fun Control(label: String, value: Float, range: ClosedFloatingPointRange
 
 /** Pulsante tondo scuro sopra l'immagine. */
 @Composable
-private fun OverlayButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+fun OverlayButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     FilledIconButton(
         onClick, Modifier.size(48.dp),
         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.55f), contentColor = Color.White)
