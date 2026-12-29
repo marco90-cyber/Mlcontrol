@@ -35,7 +35,7 @@ import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.roundToInt
 
-internal fun enc(text: String) = URLEncoder.encode(text, "UTF-8")
+private fun enc(text: String) = URLEncoder.encode(text, "UTF-8")
 
 /** Testo lungo mandato nel corpo della richiesta. */
 internal fun post(ctx: Context, path: String, body: String): String {

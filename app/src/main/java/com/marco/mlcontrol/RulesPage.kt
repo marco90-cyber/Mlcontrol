@@ -20,10 +20,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.roundToInt
 
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
+
+private fun enc(text: String) = URLEncoder.encode(text, "UTF-8")
 
 private fun rule(event: String, name: String, actions: List<Pair<String, String>>, value: Int = 0, from: String = "", to: String = "") =
     JSONObject().put("event", event).put("name", name).put("value", value).put("from", from).put("to", to).put("days", "1234567").put("pause", 5)
