@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -31,6 +33,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -44,8 +47,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import kotlin.math.roundToInt
 
-/** Un fotogramma già raddrizzato; [dark] se non si vede quasi niente. */
-private class Frame(val image: Bitmap, val dark: Boolean)
+/** Un fotogramma già raddrizzato di [angle] gradi; [dark] se non si vede quasi niente. */
+private class Frame(val image: Bitmap, val dark: Boolean, val angle: Int)
 
 /** Gradi di rotazione segnati nel JPEG. */
 internal fun exifAngle(bytes: ByteArray) =
@@ -68,22 +71,26 @@ private fun decode(bytes: ByteArray, rotation: Int): Frame {
     val image = if (angle % 360 == 0) bitmap else Bitmap.createBitmap(
         bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(angle.toFloat()) }, true
     )
-    return Frame(image, light / 400 < 14)
+    return Frame(image, light / 400 < 14, angle % 360)
 }
 
 private class Lens(val id: String, val name: String, val zoom: Float, val evMin: Int, val evMax: Int, val focus: Boolean, val torch: Boolean)
 
-/** Pizzico con due dita; con un dito solo la pagina continua a scorrere. */
+/** Pizzico con due dita; con un dito sposta l'inquadratura se [canMove], altrimenti la pagina scorre. */
 @Composable
-private fun Modifier.pinch(change: (Float) -> Unit): Modifier {
-    val action by rememberUpdatedState(change)
+private fun Modifier.touch(canMove: Boolean, pinch: (Float) -> Unit, move: (Offset, IntSize) -> Unit): Modifier {
+    val free by rememberUpdatedState(canMove)
+    val onPinch by rememberUpdatedState(pinch)
+    val onMove by rememberUpdatedState(move)
     return pointerInput(Unit) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
             do {
                 val event = awaitPointerEvent()
-                if (event.changes.count { it.pressed } > 1) {
-                    action(event.calculateZoom())
+                val two = event.changes.count { it.pressed } > 1
+                if (two) onPinch(event.calculateZoom())
+                if (two || free) {
+                    onMove(event.calculatePan(), size)
                     event.changes.forEach { it.consume() }
                 }
             } while (event.changes.any { it.pressed })
@@ -124,6 +131,7 @@ fun CameraView() {
     var status by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) } // centro dell'inquadratura, nel verso del sensore
     var exposure by remember { mutableFloatStateOf(0f) }
     var saturation by remember { mutableFloatStateOf(1f) }
     var contrast by remember { mutableFloatStateOf(1f) }
@@ -164,6 +172,7 @@ fun CameraView() {
         frame = null
         note = ""
         zoom = 1f
+        pan = Offset.Zero
         exposure = 0f
         manual = false
         torch = false
@@ -171,7 +180,7 @@ fun CameraView() {
         val id = selected ?: return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val path = "/api/camera/frame?id=$id&zoom=$zoom&ev=${exposure.roundToInt()}&focus=${if (manual) focus else -1f}&torch=${if (torch) 1 else 0}"
+                val path = "/api/camera/frame?id=$id&zoom=$zoom&ev=${exposure.roundToInt()}&focus=${if (manual) focus else -1f}&torch=${if (torch) 1 else 0}&x=${pan.x}&y=${pan.y}"
                 val angle = rotation
                 runCatching { withContext(Dispatchers.IO) { decode(callBytes(ctx, path), angle) } }
                     .onSuccess { frame = it; status = "" }
@@ -201,13 +210,29 @@ fun CameraView() {
         ColorFilter.colorMatrix(matrix)
     }
     fun pinched(by: Float) { lens?.let { zoom = (zoom * by).coerceIn(1f, it.zoom) } }
+    /** L'immagine segue il dito: il trascinamento si riporta nel verso del sensore. */
+    fun moved(by: Offset, area: IntSize) {
+        val f = frame ?: return
+        val scale = minOf(area.width.toFloat() / f.image.width, area.height.toFloat() / f.image.height)
+        if (scale <= 0f) return
+        val dx = -by.x / (f.image.width * scale) / zoom
+        val dy = -by.y / (f.image.height * scale) / zoom
+        val step = when (f.angle) {
+            90 -> Offset(dy, -dx)
+            180 -> Offset(-dx, -dy)
+            270 -> Offset(-dy, dx)
+            else -> Offset(dx, dy)
+        }
+        val limit = 0.5f - 0.5f / zoom
+        pan = Offset((pan.x + step.x).coerceIn(-limit, limit), (pan.y + step.y).coerceIn(-limit, limit))
+    }
     fun turn() { rotation = (rotation + 90) % 360 }
     fun photo() { frame?.let { note = saveImage(ctx, it.image, "camera") } }
 
     @Composable
     fun Picture(modifier: Modifier) {
         frame?.let {
-            Image(it.image.asImageBitmap(), "Fotocamera", modifier.pinch { by -> pinched(by) }, contentScale = ContentScale.Fit, colorFilter = filter)
+            Image(it.image.asImageBitmap(), "Fotocamera", modifier.touch(zoom > 1f, { by -> pinched(by) }, { by, area -> moved(by, area) }), contentScale = ContentScale.Fit, colorFilter = filter)
         }
     }
 
@@ -359,7 +384,7 @@ fun CameraView() {
                         }
                     }
                     TextButton({
-                        zoom = 1f; exposure = 0f; saturation = 1f; contrast = 1f; rotation = 0; manual = false; focus = 0f
+                        zoom = 1f; pan = Offset.Zero; exposure = 0f; saturation = 1f; contrast = 1f; rotation = 0; manual = false; focus = 0f
                     }, Modifier.align(Alignment.End)) { Text("Ripristina tutto") }
                 }
             }
