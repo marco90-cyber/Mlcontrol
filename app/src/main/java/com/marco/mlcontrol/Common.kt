@@ -34,7 +34,7 @@ fun notification(
     val intent = Intent(ctx, MainActivity::class.java)
     if (high) intent.putExtra("page", "alerts")
     val open = PendingIntent.getActivity(ctx, if (high) 1 else 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    return Notification.Builder(ctx, channel).setSmallIcon(R.drawable.ic_fg).setContentTitle(title)
+    return Notification.Builder(ctx, channel).setSmallIcon(R.drawable.ic_mono).setContentTitle(title)
         .setContentText(text).setContentIntent(open).setAutoCancel(high)
         .setStyle(if (picture == null) Notification.BigTextStyle().bigText(text) else Notification.BigPictureStyle().bigPicture(picture).setSummaryText(text))
         .build()
