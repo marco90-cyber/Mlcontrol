@@ -1,5 +1,6 @@
 package com.marco.mlcontrol
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
@@ -52,8 +53,9 @@ private fun post(ctx: Context, path: String, body: String): String {
     }
 }
 
+/** Riquadro con icona e titolo, usato in tutte le categorie. */
 @Composable
-private fun Card(title: String, icon: ImageVector, content: @Composable ColumnScope.() -> Unit) {
+fun TitleCard(title: String, icon: ImageVector, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), RoundedCornerShape(28.dp),
         MaterialTheme.colorScheme.surfaceContainerHigh
@@ -165,11 +167,11 @@ fun CommandsPage(api: Api) {
         else Quick("Spegni schermo", Icons.Outlined.Bedtime) { work("Schermo spento") { api("/api/screen/key?k=lock", true) } }
     }
     val s = state ?: return
-    if (!updated) Card("Aggiorna MlServer", Icons.Outlined.SystemUpdate) {
+    if (!updated) TitleCard("Aggiorna MlServer", Icons.Outlined.SystemUpdate) {
         Text("Musica, luminosità, link, appunti e comandi programmati arrivano aggiornando MlServer sul telefono, dalla categoria Aggiornamenti.")
     }
 
-    Card("Suoni", Icons.Outlined.VolumeUp) {
+    TitleCard("Suoni", Icons.Outlined.VolumeUp) {
         if (updated) {
             val ringer = s.optString("ringer")
             val modes = listOf("normal" to "Suona", "vibrate" to "Vibra", "silent" to "Muto")
@@ -191,7 +193,7 @@ fun CommandsPage(api: Api) {
 
     if (updated) {
         val music = s.optBoolean("music")
-        Card("Musica", Icons.Outlined.MusicNote) {
+        TitleCard("Musica", Icons.Outlined.MusicNote) {
             Text(
                 if (music) "Sta suonando" else "In pausa: riparte l'ultima app usata",
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
@@ -208,7 +210,7 @@ fun CommandsPage(api: Api) {
             }
         }
 
-        Card("Schermo e luce", Icons.Outlined.BrightnessMedium) {
+        TitleCard("Schermo e luce", Icons.Outlined.BrightnessMedium) {
             if (s.has("light")) {
                 val lux = s.getDouble("light")
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -240,7 +242,7 @@ fun CommandsPage(api: Api) {
     var text by remember { mutableStateOf("") }
     var speak by remember { mutableStateOf(false) }
     var big by remember { mutableStateOf(false) }
-    Card("Messaggio", Icons.Outlined.Message) {
+    TitleCard("Messaggio", Icons.Outlined.Message) {
         OutlinedTextField(text, { text = it.take(500) }, Modifier.fillMaxWidth(), label = { Text("Scrivi qui") }, shape = RoundedCornerShape(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(speak, { speak = !speak }, { Text("Ad alta voce") }, shape = CircleShape)
@@ -255,7 +257,7 @@ fun CommandsPage(api: Api) {
     if (updated) {
         var share by remember { mutableStateOf("") }
         var choosing by remember { mutableStateOf(false) }
-        Card("Manda al telefono", Icons.Outlined.SendToMobile) {
+        TitleCard("Manda al telefono", Icons.Outlined.SendToMobile) {
             OutlinedTextField(
                 share, { share = it }, Modifier.fillMaxWidth(), label = { Text("Link o testo") }, maxLines = 4, shape = RoundedCornerShape(16.dp),
                 trailingIcon = {
@@ -273,6 +275,14 @@ fun CommandsPage(api: Api) {
                     Text("Apri link", maxLines = 1)
                 }
             }
+            OutlinedButton({
+                work("Appunti letti e copiati anche qui") {
+                    api("/api/cmd/clipboard", false).also { found ->
+                        share = found
+                        ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("MLControl", found))
+                    }
+                }
+            }, Modifier.fillMaxWidth()) { Text("Leggi gli appunti dell'altro telefono") }
             OutlinedButton({ choosing = true }, Modifier.fillMaxWidth()) { Text("Apri un'app") }
         }
         if (choosing) AppPicker(api, { choosing = false }) { id, name ->
@@ -366,7 +376,7 @@ private fun PlansCard(api: Api) {
     }
     LaunchedEffect(Unit) { change(null) }
 
-    Card("Comandi programmati", Icons.Outlined.Schedule) {
+    TitleCard("Comandi programmati", Icons.Outlined.Schedule) {
         if (problem.isNotEmpty()) Text(problem, color = MaterialTheme.colorScheme.error)
         val list = plans
         if (list != null && list.isEmpty()) Text(

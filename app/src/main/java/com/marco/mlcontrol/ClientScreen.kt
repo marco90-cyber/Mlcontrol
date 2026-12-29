@@ -1,13 +1,9 @@
 package com.marco.mlcontrol
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -20,9 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLSettingsScaffold
-import com.marco.mltheme.MLSwitchRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -40,7 +34,6 @@ fun ClientHome() {
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var status by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(if (connected) 0 else 1) }
-    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     LaunchedEffect(current) {
         data = null
@@ -89,31 +82,6 @@ fun ClientHome() {
     val api: Api = { path, post -> call(ctx, path, post) }
     BackHandler(tab == 1 && page.isNotEmpty()) { page = "" }
 
-    @Composable
-    fun Details() {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-            val map = data?.optString("map").orEmpty()
-            ActionTile("Mappa", Icons.Outlined.Map, Modifier.fillMaxWidth()) {
-                if (map.isNotEmpty()) open(map) else status = "Posizione non ancora disponibile"
-            }
-        }
-        MLGroup("Avvisi") {
-            MLSwitchRow("Ricevi gli avvisi", "Notifiche dal telefono controllato", ClientService.running.value) { on ->
-                val service = Intent(ctx, ClientService::class.java)
-                if (on) {
-                    if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    ctx.startForegroundService(service)
-                } else ctx.stopService(service)
-            }
-            data?.optJSONArray("alerts")?.let { alerts ->
-                for (i in alerts.length() - 1 downTo maxOf(0, alerts.length() - 5)) {
-                    Text(alerts.getJSONObject(i).getString("text"), Modifier.fillMaxWidth().padding(20.dp))
-                }
-            }
-        }
-        data?.optJSONArray("sections")?.let { InfoGroups(it) }
-    }
-
     val mic = Category("mic", "Microfono", "Ascolta dal vivo", Icons.Outlined.Mic)
     val updates = Category(
         "update", "Aggiornamenti", "Telefono controllato e questa app", Icons.Outlined.SystemUpdate,
@@ -143,25 +111,25 @@ fun ClientHome() {
                     Overview(current?.name.orEmpty(), data, status, ::ring) { page = it; tab = 1 }
                 }
             }
-            tab == 2 -> SettingsScreen()
+            tab == 2 -> SettingsScreen(current?.name) { page = "phones"; tab = 1 }
             connected && page == "files" -> RemoteFiles { page = "" }
+            connected && page == "apps" -> AppsPage({ page = "" }) { page = "screen" }
             connected && page.isNotEmpty() -> key(current, page) {
                 val title = categories.firstOrNull { it.id == page }?.name ?: "I miei telefoni"
                 MLSettingsScaffold(title, onBack = { page = "" }) {
                     Problem()
                     when (page) {
                         "phones" -> ServerList(current?.id ?: 0) { select(it); page = "" }
-                        "net" -> { SignalCard(data); NetworkPage(api) }
+                        "net" -> NetworkPage(api, data)
                         "server" -> CenterPage(api)
                         "camera" -> CameraView()
                         "cmd" -> CommandsPage(api)
                         "sensors" -> SensorsPage(api)
-                        "mic" -> MicControl()
-                        "guard" -> GuardPage()
+                        "mic" -> MicPage()
+                        "guard" -> GuardPage(api)
                         "screen" -> ScreenPage()
-                        "apps" -> AppsPage { page = "screen" }
-                        "update" -> UpdateControl()
-                        else -> Details()
+                        "update" -> UpdatePage(api)
+                        else -> DetailsPage(data, ::open)
                     }
                 }
             }

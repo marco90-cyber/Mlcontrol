@@ -67,7 +67,7 @@ private fun decode(bytes: ByteArray, rotation: Int): Frame {
     return Frame(image, light / 400 < 14)
 }
 
-private class Lens(val id: String, val name: String, val zoom: Float, val evMin: Int, val evMax: Int, val focus: Boolean)
+private class Lens(val id: String, val name: String, val zoom: Float, val evMin: Int, val evMax: Int, val focus: Boolean, val torch: Boolean)
 
 /** Pizzico con due dita; con un dito solo la pagina continua a scorrere. */
 @Composable
@@ -98,10 +98,12 @@ private fun Control(label: String, value: Float, range: ClosedFloatingPointRange
 
 /** Pulsante tondo scuro sopra l'immagine. */
 @Composable
-fun OverlayButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+fun OverlayButton(icon: ImageVector, label: String, on: Boolean = false, onClick: () -> Unit) {
     FilledIconButton(
         onClick, Modifier.size(48.dp),
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.55f), contentColor = Color.White)
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = if (on) Color(0xFFFFD54F) else Color.Black.copy(alpha = 0.55f), contentColor = if (on) Color.Black else Color.White
+        )
     ) { Icon(icon, label) }
 }
 
@@ -122,6 +124,7 @@ fun CameraView() {
     var saturation by remember { mutableFloatStateOf(1f) }
     var contrast by remember { mutableFloatStateOf(1f) }
     var rotation by remember { mutableIntStateOf(0) }
+    var torch by remember { mutableStateOf(false) }
     var manual by remember { mutableStateOf(false) }
     var focus by remember { mutableFloatStateOf(0f) }
     var panel by remember { mutableStateOf("Zoom") }
@@ -141,7 +144,7 @@ fun CameraView() {
                         count[side] = n
                         Lens(
                             o.getString("id"), if (n == 1) side else "$side $n", o.optDouble("zoom", 1.0).toFloat(),
-                            o.optInt("evMin"), o.optInt("evMax"), o.optBoolean("focus")
+                            o.optInt("evMin"), o.optInt("evMax"), o.optBoolean("focus"), o.optBoolean("torch")
                         )
                     }
                     status = if (cameras.isEmpty()) "Nessuna fotocamera trovata" else ""
@@ -159,11 +162,12 @@ fun CameraView() {
         zoom = 1f
         exposure = 0f
         manual = false
+        torch = false
         status = ""
         val id = selected ?: return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val path = "/api/camera/frame?id=$id&zoom=$zoom&ev=${exposure.roundToInt()}&focus=${if (manual) focus else -1f}"
+                val path = "/api/camera/frame?id=$id&zoom=$zoom&ev=${exposure.roundToInt()}&focus=${if (manual) focus else -1f}&torch=${if (torch) 1 else 0}"
                 val angle = rotation
                 runCatching { withContext(Dispatchers.IO) { decode(callBytes(ctx, path), angle) } }
                     .onSuccess { frame = it; status = "" }
@@ -203,6 +207,14 @@ fun CameraView() {
         }
     }
 
+    /** Compare solo se quella fotocamera ha il flash; si spegne cambiando fotocamera o uscendo. */
+    @Composable
+    fun Torch() {
+        if (lens?.torch == true) OverlayButton(
+            if (torch) Icons.Outlined.FlashlightOn else Icons.Outlined.FlashlightOff, if (torch) "Spegni torcia" else "Accendi torcia", torch
+        ) { torch = !torch }
+    }
+
     @Composable
     fun Label(text: String, dot: Color? = null) {
         Row(
@@ -226,6 +238,7 @@ fun CameraView() {
                 Label(status.ifEmpty { note }.ifEmpty { "${lens.name} · ${"%.1f".format(zoom)}x" })
             }
             Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Torch()
                 OverlayButton(Icons.Outlined.RotateRight, "Ruota") { turn() }
                 OverlayButton(Icons.Outlined.PhotoCamera, "Salva foto") { photo() }
                 OverlayButton(Icons.Outlined.FullscreenExit, "Esci da tutto schermo") { full = false }
@@ -280,6 +293,7 @@ fun CameraView() {
                     }
                     Row(Modifier.align(Alignment.BottomCenter).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OverlayButton(Icons.Outlined.Stop, "Ferma") { selected = null }
+                        Torch()
                         OverlayButton(Icons.Outlined.RotateRight, "Ruota") { turn() }
                         OverlayButton(Icons.Outlined.PhotoCamera, "Salva foto") { photo() }
                         OverlayButton(Icons.Outlined.Fullscreen, "Tutto schermo") { full = true }
@@ -295,7 +309,7 @@ fun CameraView() {
                 Row(Modifier.padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val more = exposure < lens.evMax
                     Text(
-                        if (more) "Immagine molto buia" else "Ancora buio: la stanza è senza luce o l'obiettivo è coperto",
+                        if (lens.torch && !torch) "Immagine molto buia: prova la torcia" else if (more) "Immagine molto buia" else "Ancora buio: la stanza è senza luce o l'obiettivo è coperto",
                         Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium
                     )
                     if (more) TextButton({ exposure = lens.evMax.toFloat(); panel = "Luce" }) { Text("Schiarisci") }

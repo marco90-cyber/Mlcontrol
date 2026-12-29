@@ -35,7 +35,7 @@ private const val WRONG_KEY = "Chiave errata"
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
 /** Le righe nome-valore di una sezione, o vuoto se il server non la manda. */
-private fun List<JSONObject>.pairs(title: String): List<Pair<String, String>> =
+fun List<JSONObject>.pairs(title: String): List<Pair<String, String>> =
     firstOrNull { it.getString("title") == title }?.getJSONArray("rows")?.let { rows ->
         (0 until rows.length()).map { rows.getJSONArray(it).let { r -> r.getString(0) to r.getString(1) } }
     }.orEmpty()
@@ -69,6 +69,9 @@ private fun logIcon(text: String) = when {
     "fotocamera" in text -> Icons.Outlined.PhotoCamera
     "microfono" in text -> Icons.Outlined.Mic
     "schermo" in text.lowercase() -> Icons.Outlined.Smartphone
+    text.startsWith("Conness") || text.startsWith("Rete") || text.startsWith("Internet") -> Icons.Outlined.Wifi
+    text.startsWith("Batteria") -> Icons.Outlined.BatteryStd
+    text.startsWith("Sorveglianza") -> Icons.Outlined.Shield
     "avvi" in text.lowercase() -> Icons.Outlined.RestartAlt
     "app" in text.lowercase().split(' ', '\'') -> Icons.Outlined.Android
     else -> Icons.Outlined.History
@@ -287,9 +290,9 @@ private fun Notice(icon: ImageVector, title: String, text: String) {
 
 /** Registro diviso per giorno, dal più recente; dieci voci alla volta. */
 @Composable
-private fun Timeline(log: List<JSONObject>) {
+fun Timeline(log: List<JSONObject>, first: Int = 10) {
     val colors = MaterialTheme.colorScheme
-    var limit by remember { mutableIntStateOf(10) }
+    var limit by remember { mutableIntStateOf(first) }
     val hour = remember { SimpleDateFormat("HH:mm", Locale.ITALY) }
     val day = remember { SimpleDateFormat("EEEE d MMMM", Locale.ITALY) }
     fun dayName(time: Long) = when {

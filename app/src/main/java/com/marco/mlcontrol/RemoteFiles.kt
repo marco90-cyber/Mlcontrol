@@ -504,7 +504,7 @@ private fun BottomCard(content: @Composable RowScope.() -> Unit) {
 }
 
 @Composable
-private fun SheetRow(label: String, icon: ImageVector, color: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
+fun SheetRow(label: String, icon: ImageVector, color: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = color)
         Text(label, Modifier.padding(start = 20.dp), color = color, style = MaterialTheme.typography.bodyLarge)

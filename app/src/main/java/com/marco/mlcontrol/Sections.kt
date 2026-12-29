@@ -1,57 +1,74 @@
 package com.marco.mlcontrol
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.marco.mltheme.MLGroup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URLEncoder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Come si leggono i dati: dal telefono stesso o da quello controllato. */
 typealias Api = (path: String, post: Boolean) -> String
 
+private fun sectionIcon(title: String) = when {
+    title.startsWith("Rete mobile") -> Icons.Outlined.SignalCellularAlt
+    title == "Wi-Fi" -> Icons.Outlined.Wifi
+    title == "Indirizzi" -> Icons.Outlined.Link
+    title.startsWith("USB") -> Icons.Outlined.Usb
+    title.startsWith("Traffico") -> Icons.Outlined.SwapVert
+    title == "Telefono" -> Icons.Outlined.Smartphone
+    title == "Batteria" -> Icons.Outlined.BatteryStd
+    title == "Memoria" || title == "Spazio" || title == "Per tipo" -> Icons.Outlined.Storage
+    title == "Rete" -> Icons.Outlined.Public
+    title.startsWith("Utilizzo") -> Icons.Outlined.BarChart
+    title.startsWith("App") -> Icons.Outlined.Android
+    title.startsWith("File") -> Icons.Outlined.InsertDriveFile
+    else -> Icons.Outlined.Info
+}
+
+/** Sezioni di righe nome-valore; i valori lunghi vanno sotto e si aprono toccandoli. */
 @Composable
 fun InfoGroups(sections: JSONArray) {
     for (i in 0 until sections.length()) {
         val s = sections.getJSONObject(i)
         val rows = s.getJSONArray("rows")
-        MLGroup(s.getString("title")) {
+        TitleCard(s.getString("title"), sectionIcon(s.getString("title"))) {
             for (j in 0 until rows.length()) {
                 val row = rows.getJSONArray(j)
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    Text(row.getString(0), style = MaterialTheme.typography.labelMedium)
-                    Text(row.getString(1))
-                }
+                InfoRow(row.getString(0), row.getString(1))
             }
         }
     }
 }
 
 @Composable
-fun JournalGroup(title: String, log: JSONArray) {
-    val format = remember { SimpleDateFormat("dd/MM HH:mm", Locale.ITALY) }
-    MLGroup(title) {
-        if (log.length() == 0) Text("Ancora niente", Modifier.fillMaxWidth().padding(20.dp))
-        for (i in log.length() - 1 downTo maxOf(0, log.length() - 15)) {
-            val e = log.getJSONObject(i)
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text(format.format(Date(e.getLong("time"))), style = MaterialTheme.typography.labelMedium)
-                Text(e.getString("text"))
-            }
+private fun InfoRow(name: String, value: String) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    if (value.length <= 22 && name.length <= 34 && '\n' !in value) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = muted)
+            Text(value, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
+        }
+    } else {
+        var open by remember { mutableStateOf(false) }
+        Column(Modifier.fillMaxWidth().clickable { open = !open }) {
+            Text(name, style = MaterialTheme.typography.bodyMedium, color = muted)
+            Text(value, fontWeight = FontWeight.Medium, maxLines = if (open) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -75,39 +92,4 @@ fun poll(api: Api, path: String, tick: Int, every: Long = 5000, onError: (String
         }
     }
     return data
-}
-
-@Composable
-fun NetworkPage(api: Api) {
-    val scope = rememberCoroutineScope()
-    var problem by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var host by remember { mutableStateOf("8.8.8.8") }
-    val data = poll(api, "/api/net", 0) { problem = it }
-
-    fun run(path: String) {
-        busy = true
-        result = "Attendi…"
-        scope.launch {
-            result = runCatching { withContext(Dispatchers.IO) { api(path, true) } }.getOrElse { it.message ?: "Non riuscito" }
-            busy = false
-        }
-    }
-
-    if (problem.isNotEmpty()) Text(problem, Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.error)
-    HeroCard {
-        Text("Prove di rete", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Indirizzo per il ping") }, singleLine = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ run("/api/net/ping?host=" + URLEncoder.encode(host.trim(), "UTF-8")) }, enabled = !busy) { Text("Ping") }
-            OutlinedButton({ run("/api/net/test") }, enabled = !busy) { Text("Test Internet") }
-        }
-        OutlinedButton({ run("/api/net/speed") }, enabled = !busy) { Text("Velocità (usa circa 10 MB)") }
-        if (result.isNotEmpty()) Text(result, style = MaterialTheme.typography.bodySmall)
-    }
-    data?.let {
-        InfoGroups(it.getJSONArray("sections"))
-        JournalGroup("Cronologia disconnessioni", it.getJSONArray("history"))
-    }
 }
