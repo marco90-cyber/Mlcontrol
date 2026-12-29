@@ -21,14 +21,12 @@ import com.marco.mltheme.MLSettingsScaffold
 import com.marco.mltheme.MLSwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 @Composable
 fun ClientHome() {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var current by remember { Servers.all(ctx); mutableStateOf(Servers.current(ctx)) }
     val connected = current != null
     var data by remember { mutableStateOf<JSONObject?>(null) }
@@ -44,12 +42,6 @@ fun ClientHome() {
                 .onSuccess { data = it; status = "" }
                 .onFailure { status = if (it is BadKey) "Chiave errata" else "Telefono non raggiungibile" }
             delay(5000)
-        }
-    }
-    fun send(path: String) {
-        scope.launch {
-            runCatching { withContext(Dispatchers.IO) { call(ctx, path, post = true) } }
-                .onFailure { status = "Comando non riuscito" }
         }
     }
     fun open(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -76,17 +68,6 @@ fun ClientHome() {
     var page by rememberSaveable { mutableStateOf("") }
     val api: Api = { path, post -> call(ctx, path, post) }
     BackHandler(tab == 1 && page.isNotEmpty()) { page = "" }
-
-    @Composable
-    fun Controls() {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ActionTile("Fai suonare", Icons.Outlined.NotificationsActive, Modifier.weight(1f)) { send("/api/ring") }
-                ActionTile("Ferma", Icons.Outlined.NotificationsOff, Modifier.weight(1f)) { send("/api/stop") }
-            }
-        }
-        RemoteControls()
-    }
 
     @Composable
     fun Details() {
@@ -127,7 +108,8 @@ fun ClientHome() {
         Category("guard", "Sorveglianza", "Movimento e rumori, con avvisi", Icons.Outlined.Shield),
         Category("screen", "Schermo", "Guarda e tocca il telefono", Icons.Outlined.Smartphone),
         Category("apps", "App", "Aprire, installare, disinstallare, cache", Icons.Outlined.Android),
-        Category("cmd", "Comandi", "Suoneria, torcia, volume, messaggi", Icons.Outlined.SettingsRemote),
+        Category("cmd", "Comandi", "Suoni, musica, luminosità, link, programmati", Icons.Outlined.SettingsRemote),
+        Category("sensors", "Sensori", "Luce, bussola, movimento, pressione, passi", Icons.Outlined.Sensors),
         Category("info", "Dettagli e posizione", "Telefono, app, mappa e avvisi", Icons.Outlined.LocationOn)
     )
 
@@ -140,6 +122,7 @@ fun ClientHome() {
                 if (!connected) NotConnected() else {
                     Problem()
                     CategoryGrid(data, null, "", true, listOf(mic, updates), onStatus = null) { page = it; tab = 1 }
+                    SignalCard(data)
                     data?.let { Overview(it) }
                 }
             }
@@ -151,10 +134,11 @@ fun ClientHome() {
                     Problem()
                     when (page) {
                         "phones" -> ServerList(current?.id ?: 0) { select(it); page = "" }
-                        "net" -> NetworkPage(api)
+                        "net" -> { SignalCard(data); NetworkPage(api) }
                         "server" -> CenterPage(api)
                         "camera" -> CameraView()
-                        "cmd" -> Controls()
+                        "cmd" -> CommandsPage(api)
+                        "sensors" -> SensorsPage(api)
                         "mic" -> MicControl()
                         "guard" -> GuardPage()
                         "screen" -> ScreenPage()

@@ -56,9 +56,9 @@ fun JournalGroup(title: String, log: JSONArray) {
     }
 }
 
-/** Legge [path] ogni cinque secondi finché la pagina è aperta e l'app è in primo piano. */
+/** Legge [path] ogni [every] millisecondi finché la pagina è aperta e l'app è in primo piano. */
 @Composable
-fun poll(api: Api, path: String, tick: Int, onError: (String) -> Unit): JSONObject? {
+fun poll(api: Api, path: String, tick: Int, every: Long = 5000, onError: (String) -> Unit): JSONObject? {
     var data by remember { mutableStateOf<JSONObject?>(null) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(tick) {
@@ -70,7 +70,7 @@ fun poll(api: Api, path: String, tick: Int, onError: (String) -> Unit): JSONObje
                         if (it is CancellationException) throw it
                         onError(it.message ?: "Telefono non raggiungibile")
                     }
-                delay(5000)
+                delay(every)
             }
         }
     }
