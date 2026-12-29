@@ -59,6 +59,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLNavRow
 import com.marco.mltheme.MLSwitchRow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -252,7 +253,11 @@ fun ScreenPage() {
                     withContext(Dispatchers.IO) { picture(callBytes(ctx, "/api/screen/frame")).let { it to isBlack(it) } }
                 }
                     .onSuccess { shot = it.first; black = it.second; error = "" }
-                    .onFailure { error = it.message ?: "Telefono non raggiungibile"; delay(2000) }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        error = it.message ?: "Telefono non raggiungibile"
+                        delay(2000)
+                    }
                 delay(30)
             }
         }
@@ -340,7 +345,7 @@ fun ScreenPage() {
         listOf(
             Triple("Notifiche", Icons.Outlined.Notifications) { key("notifications") },
             Triple("Imp. rapide", Icons.Outlined.Tune) { key("quick") },
-            Triple("Salva foto", Icons.Outlined.PhotoCamera) { shot?.let { note = save(ctx, it) }; Unit },
+            Triple("Salva foto", Icons.Outlined.PhotoCamera) { shot?.let { note = saveImage(ctx, it, "schermo") }; Unit },
             Triple("Menu riavvio", Icons.Outlined.PowerSettingsNew) { key("power") }
         ).chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -379,19 +384,45 @@ fun ScreenPage() {
     }
 }
 
-/** Salva la schermata vista in Immagini/MLControl su questo telefono. */
-private fun save(ctx: android.content.Context, image: Bitmap): String {
+/** Salva un'immagine in Immagini/MLControl su questo telefono. */
+fun saveImage(ctx: android.content.Context, image: Bitmap, name: String): String {
     if (Build.VERSION.SDK_INT < 29) return "Serve Android 10 su questo telefono"
     return runCatching {
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "schermo-${System.currentTimeMillis()}.jpg")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$name-${System.currentTimeMillis()}.jpg")
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MLControl")
         }
         val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
         ctx.contentResolver.openOutputStream(uri)!!.use { image.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        "Schermata salvata in Immagini/MLControl"
-    }.getOrDefault("Schermata non salvata")
+        "Salvata in Immagini/MLControl"
+    }.getOrDefault("Immagine non salvata")
+}
+
+/** Dentro un Dialog: occupa tutto il display, nasconde le barre e tiene acceso lo schermo. */
+@Composable
+fun Immersive() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        (view.parent as? DialogWindowProvider)?.window?.let { window ->
+            // la finestra di un Dialog parte sotto la barra di stato: la si allarga a tutto il display
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            window.attributes = window.attributes.apply {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    fitInsetsTypes = 0
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else if (Build.VERSION.SDK_INT >= 28) {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            WindowCompat.getInsetsController(window, view).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        onDispose { view.keepScreenOn = false }
+    }
 }
 
 /**
@@ -414,27 +445,7 @@ private fun FullScreen(shot: Bitmap?, black: Boolean, message: String, send: (St
         onDismissRequest = { if (menu) menu = false else key("back") },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)
     ) {
-        val view = LocalView.current
-        DisposableEffect(view) {
-            view.keepScreenOn = true
-            (view.parent as? DialogWindowProvider)?.window?.let { window ->
-                // la finestra di un Dialog parte sotto la barra di stato: la si allarga a tutto il display
-                window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-                window.attributes = window.attributes.apply {
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        fitInsetsTypes = 0
-                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    } else if (Build.VERSION.SDK_INT >= 28) {
-                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    }
-                }
-                WindowCompat.getInsetsController(window, view).apply {
-                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    hide(WindowInsetsCompat.Type.systemBars())
-                }
-            }
-            onDispose { view.keepScreenOn = false }
-        }
+        Immersive()
         Box(Modifier.fillMaxSize().background(Color.Black).onSizeChanged { area = it }, contentAlignment = Alignment.Center) {
             shot?.let {
                 Image(
@@ -498,7 +509,7 @@ private fun FullScreen(shot: Bitmap?, black: Boolean, message: String, send: (St
                         Triple("Accendi schermo", Icons.Outlined.LightMode) { send("/api/screen/wake") },
                         Triple("Spegni schermo", Icons.Outlined.Bedtime) { key("lock") },
                         Triple("Scrivi testo", Icons.Outlined.Keyboard) { writing = true },
-                        Triple("Salva schermata", Icons.Outlined.PhotoCamera) { shot?.let { saved = save(ctx, it) } },
+                        Triple("Salva schermata", Icons.Outlined.PhotoCamera) { shot?.let { saved = saveImage(ctx, it, "schermo") } },
                         Triple("Torcia sì", Icons.Outlined.FlashlightOn) { send("/api/cmd/torch?on=1") },
                         Triple("Torcia no", Icons.Outlined.FlashlightOff) { send("/api/cmd/torch?on=0") },
                         Triple("Fai suonare", Icons.Outlined.NotificationsActive) { send("/api/ring") },
