@@ -59,8 +59,11 @@ fun ClientHome() {
     }
     fun open(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     fun select(server: Server?) {
-        if (server?.id != current?.id) ctx.stopService(Intent(ctx, ClientService::class.java))
+        val other = server?.id != current?.id
+        if (other) ctx.stopService(Intent(ctx, ClientService::class.java))
         Servers.select(ctx, server)
+        // gli avvisi seguono il telefono scelto
+        if (other && server != null && ClientService.wanted(ctx)) ClientService.turn(ctx, true)
         current = server
     }
 
@@ -79,6 +82,15 @@ fun ClientHome() {
     }
 
     var page by rememberSaveable { mutableStateOf("") }
+    // arrivo da una notifica
+    val asked = askedPage.value
+    LaunchedEffect(asked) {
+        if (asked.isNotEmpty()) {
+            page = asked
+            tab = 1
+            askedPage.value = ""
+        }
+    }
     val api: Api = { path, post -> call(ctx, path, post) }
     BackHandler(tab == 1 && page.isNotEmpty()) { page = "" }
 
@@ -88,6 +100,8 @@ fun ClientHome() {
         AppUpdate.installedName(ctx)
     )
     val categories = listOf(
+        Category("alerts", "Avvisi", "Blackout, cronologia, notifiche e prove", Icons.Outlined.NotificationsActive),
+        Category("rules", "Automazioni", "Se succede questo, fai quello", Icons.Outlined.AutoAwesome),
         Category("net", "Network Center", "4G/5G, IP, ping, velocità, disconnessioni", Icons.Outlined.NetworkCheck),
         Category("files", "File Manager", "Cartelle, anteprime, spazio, download e upload", Icons.Outlined.Folder),
         Category("server", "Server Center", "Stato, riavvio, registri, diagnostica, avvisi", Icons.Outlined.Dns),
@@ -120,6 +134,8 @@ fun ClientHome() {
                     Problem()
                     when (page) {
                         "phones" -> ServerList(current?.id ?: 0) { select(it); page = "" }
+                        "alerts" -> AlertsPage(api, current?.tail.orEmpty())
+                        "rules" -> RulesPage(api)
                         "net" -> NetworkPage(api, data)
                         "server" -> CenterPage(api)
                         "camera" -> CameraView()

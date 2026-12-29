@@ -7,7 +7,9 @@ Questa app è solo la parte che **controlla**. Sul telefono da controllare va in
 
 - Aggiungi il telefono con indirizzo e chiave mostrati da MlServer (casa e Tailscale).
 - Panoramica, rete, file, registri, camera, microfono, comandi, sorveglianza, schermo e app.
-- Avvisi come notifiche; aggiornamento di MlServer da remoto.
+- Avvisi come notifiche, anche urgenti (blackout) e con foto; avviso se MlServer smette di rispondere.
+- Automazioni «se succede questo, fai quello», eseguite da MlServer.
+- Aggiornamento di MlServer da remoto.
 
 ## Aggiornamenti
 

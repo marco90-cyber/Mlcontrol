@@ -58,7 +58,7 @@ private fun permissionIcon(name: String) = when {
     else -> Icons.Outlined.Key
 }
 
-private fun logIcon(text: String) = when {
+internal fun logIcon(text: String) = when {
     text == WRONG_KEY -> Icons.Outlined.GppMaybe
     text == "Collegato" -> Icons.Outlined.Login
     text.startsWith("Scaricato") -> Icons.Outlined.Download
@@ -70,6 +70,9 @@ private fun logIcon(text: String) = when {
     "microfono" in text -> Icons.Outlined.Mic
     "schermo" in text.lowercase() -> Icons.Outlined.Smartphone
     text.startsWith("Conness") || text.startsWith("Rete") || text.startsWith("Internet") -> Icons.Outlined.Wifi
+    text.startsWith("Blackout") -> Icons.Outlined.PowerOff
+    text.startsWith("Corrente") || text.startsWith("Caricatore") -> Icons.Outlined.Power
+    "utomazione" in text -> Icons.Outlined.AutoAwesome
     text.startsWith("Batteria") -> Icons.Outlined.BatteryStd
     text.startsWith("Sorveglianza") -> Icons.Outlined.Shield
     "avvi" in text.lowercase() -> Icons.Outlined.RestartAlt

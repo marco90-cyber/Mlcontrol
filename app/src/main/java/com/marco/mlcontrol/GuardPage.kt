@@ -1,11 +1,15 @@
 package com.marco.mlcontrol
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -42,7 +46,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private fun guardPhoto(ctx: Context, id: Long, small: Boolean): Bitmap {
+internal fun guardPhoto(ctx: Context, id: Long, small: Boolean): Bitmap {
     val bytes = callBytes(ctx, "/api/guard/photo?id=$id")
     val options = BitmapFactory.Options().apply { inSampleSize = if (small) 4 else 1 }
     val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: error("Immagine non valida")
@@ -51,17 +55,27 @@ private fun guardPhoto(ctx: Context, id: Long, small: Boolean): Bitmap {
     else Bitmap.createBitmap(image, 0, 0, image.width, image.height, android.graphics.Matrix().apply { postRotate(angle.toFloat()) }, true)
 }
 
+fun batteryFree(ctx: Context) = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+
+/** Senza questa eccezione Android può addormentare la ricezione degli avvisi. */
+@SuppressLint("BatteryLife")
+fun askBattery(ctx: Context) {
+    if (batteryFree(ctx)) return
+    runCatching {
+        ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName)))
+    }
+}
+
 /** Interruttore che riceve gli avvisi del telefono controllato come notifiche su questo. */
 @Composable
 fun NotifySwitch(title: String, note: String) {
     val ctx = LocalContext.current
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { askBattery(ctx) }
     MLSwitchRow(title, note, ClientService.running.value) { on ->
-        val service = Intent(ctx, ClientService::class.java)
+        ClientService.turn(ctx, on)
         if (on) {
-            if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-            ctx.startForegroundService(service)
-        } else ctx.stopService(service)
+            if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else askBattery(ctx)
+        }
     }
 }
 
@@ -133,7 +147,7 @@ fun GuardPage(api: Api) {
             send("set?noise=" + if (noise) 0 else 1)
         }
     }
-    MLGroup("Notifiche") { NotifySwitch("Avvisami su questo telefono", "Controlla gli avvisi ogni 10 secondi") }
+    MLGroup("Notifiche") { NotifySwitch("Avvisami su questo telefono", "Movimento e rumori arrivano subito come notifiche") }
 
     TitleCard("Regolazioni", Icons.Outlined.Tune) {
         Text("Sensibilità", style = MaterialTheme.typography.labelLarge)
@@ -211,7 +225,7 @@ private fun RowScope.WatchTile(name: String, note: String, icon: ImageVector, on
 }
 
 @Composable
-private fun GuardViewer(id: Long, all: List<Long>, show: (Long) -> Unit, close: () -> Unit) {
+internal fun GuardViewer(id: Long, all: List<Long>, show: (Long) -> Unit, close: () -> Unit) {
     val ctx = LocalContext.current
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
         Immersive()

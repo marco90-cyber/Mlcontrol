@@ -1,5 +1,6 @@
 package com.marco.mlcontrol
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,9 +16,18 @@ import androidx.core.view.WindowCompat
 import com.marco.mltheme.MLTheme
 import com.marco.mltheme.MLThemeSettings
 
+/** Categoria da aprire, chiesta toccando una notifica. */
+val askedPage = mutableStateOf("")
+
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("page")?.let { askedPage.value = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) intent.getStringExtra("page")?.let { askedPage.value = it }
         enableEdgeToEdge()
         setContent {
             val theme = MLThemeSettings.get(LocalContext.current).theme

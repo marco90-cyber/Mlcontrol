@@ -35,10 +35,10 @@ import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private fun enc(text: String) = URLEncoder.encode(text, "UTF-8")
+internal fun enc(text: String) = URLEncoder.encode(text, "UTF-8")
 
 /** Testo lungo mandato nel corpo della richiesta. */
-private fun post(ctx: Context, path: String, body: String): String {
+internal fun post(ctx: Context, path: String, body: String): String {
     val bytes = body.toByteArray()
     val c = openServer(ctx, path, post = true) {
         it.doOutput = true
@@ -342,13 +342,27 @@ private fun AppPicker(api: Api, close: () -> Unit, open: (String, String) -> Uni
     )
 }
 
-private const val DAY_LETTERS = "LMMGVSD"
+internal const val DAY_LETTERS = "LMMGVSD"
 
-private fun daysText(days: String) = when (days) {
+internal fun daysText(days: String) = when (days) {
     "1234567" -> "Ogni giorno"
     "12345" -> "Dal lunedì al venerdì"
     "67" -> "Sabato e domenica"
     else -> days.map { listOf("lun", "mar", "mer", "gio", "ven", "sab", "dom")[it - '1'] }.joinToString(", ")
+}
+
+/** I sette giorni da toccare, da lunedì ("1") a domenica ("7"). */
+@Composable
+internal fun DayPicker(days: String, change: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        DAY_LETTERS.forEachIndexed { i, letter ->
+            val day = '1' + i
+            val on = day in days
+            FilledIconToggleButton(on, { change((if (on) days.filter { it != day } else days + day).toList().sorted().joinToString("")) }, Modifier.size(36.dp)) {
+                Text(letter.toString())
+            }
+        }
+    }
 }
 
 @Composable
@@ -427,15 +441,7 @@ private fun PlanDialog(close: () -> Unit, save: (String, String, String, String)
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TimeInput(time, Modifier.align(Alignment.CenterHorizontally))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    DAY_LETTERS.forEachIndexed { i, letter ->
-                        val day = '1' + i
-                        val on = day in days
-                        FilledIconToggleButton(on, { days = (if (on) days.filter { it != day } else days + day).toList().sorted().joinToString("") }, Modifier.size(36.dp)) {
-                            Text(letter.toString())
-                        }
-                    }
-                }
+                DayPicker(days) { days = it }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     actions.forEachIndexed { i, (label, _) -> FilterChip(chosen == i, { chosen = i }, { Text(label) }, shape = CircleShape) }
                 }
