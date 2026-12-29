@@ -8,15 +8,20 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -39,7 +44,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -161,66 +165,206 @@ fun GuardPage() {
     }
 }
 
+/** Vero se il fotogramma è tutto nero: di solito lo schermo dell'altro telefono è spento. */
+private fun isBlack(image: Bitmap): Boolean {
+    val row = IntArray(image.width)
+    for (y in 0 until image.height step 4) {
+        image.getPixels(row, 0, image.width, 0, y, image.width, 1)
+        for (x in row.indices step 2) {
+            val c = row[x]
+            if ((c shr 16 and 255) > 24 || (c shr 8 and 255) > 24 || (c and 255) > 24) return false
+        }
+    }
+    return true
+}
+
+/** Tocchi, pressioni lunghe e trascinamenti fatti sull'immagine, ripetuti sull'altro telefono. */
+private fun Modifier.remoteTouch(send: (String) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        down.consume()
+        var last = down
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { c -> c.id == down.id } ?: break
+            change.consume()
+            last = change
+            if (!change.pressed) break
+        }
+        val ms = last.uptimeMillis - down.uptimeMillis
+        val from = down.position
+        val to = last.position
+        val w = size.width.toFloat()
+        val h = size.height.toFloat()
+        if ((to - from).getDistance() < viewConfiguration.touchSlop * 2) {
+            send("/api/screen/tap?x=${from.x / w}&y=${from.y / h}" + if (ms > 500) "&long=1" else "")
+        } else {
+            send("/api/screen/swipe?x1=${from.x / w}&y1=${from.y / h}&x2=${to.x / w}&y2=${to.y / h}&ms=$ms")
+        }
+    }
+}
+
+/** Avviso sopra l'immagine nera; intorno al pulsante i tocchi passano comunque all'altro telefono. */
+@Composable
+private fun ScreenOff(wake: () -> Unit) {
+    Column(
+        Modifier.padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(Icons.Outlined.Bedtime, null, Modifier.size(40.dp), tint = Color.White)
+        Text("Lo schermo sembra spento", color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+        Button(wake) { Text("Accendi") }
+    }
+}
+
+/** Comando piccolo con icona e nome, tre per riga. */
+@Composable
+private fun SmallTile(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick, modifier, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        ) {
+            Icon(icon, null)
+            Text(label, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
 @Composable
 fun ScreenPage() {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var shot by remember { mutableStateOf<Bitmap?>(null) }
+    var black by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
     val send = rememberSend { note = it }
     var full by rememberSaveable { mutableStateOf(false) }
+    fun key(k: String) = send("/api/screen/key?k=$k")
 
     LaunchedEffect(Unit) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                runCatching { withContext(Dispatchers.IO) { picture(callBytes(ctx, "/api/screen/frame")) } }
-                    .onSuccess { shot = it; error = "" }
+                runCatching {
+                    withContext(Dispatchers.IO) { picture(callBytes(ctx, "/api/screen/frame")).let { it to isBlack(it) } }
+                }
+                    .onSuccess { shot = it.first; black = it.second; error = "" }
                     .onFailure { error = it.message ?: "Telefono non raggiungibile"; delay(2000) }
                 delay(30)
             }
         }
     }
-    if (full) FullScreen(shot, error.ifEmpty { note }, send) { full = false }
-    Note(error.ifEmpty { note })
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button({ full = true }, Modifier.fillMaxWidth()) { Text("Tutto schermo: usalo come un telefono") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ send("/api/screen/wake") }) { Text("Accendi") }
-            OutlinedButton({ send("/api/screen/key?k=back") }) { Text("Indietro") }
-            OutlinedButton({ send("/api/screen/key?k=home") }) { Text("Home") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ send("/api/screen/key?k=recents") }) { Text("Recenti") }
-            OutlinedButton({ send("/api/screen/key?k=notifications") }) { Text("Notifiche") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ send("/api/screen/fast?on=1") }) { Text("Più fotogrammi") }
-            OutlinedButton({ send("/api/screen/fast?on=0") }) { Text("Normale") }
-        }
-        shot?.let {
-            Image(
-                it.asImageBitmap(), "Schermo del telefono",
-                Modifier.fillMaxWidth().aspectRatio(it.width.toFloat() / it.height).pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { p -> send("/api/screen/tap?x=${p.x / size.width}&y=${p.y / size.height}") },
-                        onLongPress = { p -> send("/api/screen/tap?long=1&x=${p.x / size.width}&y=${p.y / size.height}") }
+    if (full) FullScreen(shot, black, error.ifEmpty { note }, send) { full = false }
+
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // stato: due righe sempre presenti, così l'anteprima non si sposta quando arriva un messaggio
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = colors.surfaceContainerHigh) {
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically
+            ) {
+                val (title, dot) = when {
+                    error.isNotEmpty() -> "Schermo non disponibile" to colors.error
+                    shot == null -> "Collegamento…" to colors.outline
+                    black -> "Schermo spento" to colors.outline
+                    else -> "In diretta" to colors.primary
+                }
+                Box(Modifier.size(12.dp).background(dot, CircleShape))
+                Column {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        error.ifEmpty { note }.ifEmpty { "Tocca, tieni premuto o scorri sull'anteprima" },
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
                     )
-                },
-                contentScale = ContentScale.FillBounds
-            )
+                }
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ send("/api/screen/swipe?x1=0.5&y1=0.75&x2=0.5&y2=0.25") }) { Text("Scorri su") }
-            OutlinedButton({ send("/api/screen/swipe?x1=0.5&y1=0.35&x2=0.5&y2=0.8") }) { Text("Giù") }
+
+        // anteprima intera in una cornice, senza dover scorrere la pagina per vederla
+        val tallest = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Surface(shape = RoundedCornerShape(32.dp), color = Color(0xFF1B1B1F), shadowElevation = 6.dp) {
+                val ratio = shot?.let { it.width.toFloat() / it.height } ?: (9f / 20f)
+                Box(
+                    Modifier.padding(7.dp).heightIn(max = tallest).aspectRatio(ratio)
+                        .clip(RoundedCornerShape(25.dp)).background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    shot?.let {
+                        Image(
+                            it.asImageBitmap(), "Schermo del telefono",
+                            Modifier.fillMaxSize().alpha(if (error.isEmpty()) 1f else 0.4f).remoteTouch(send),
+                            contentScale = ContentScale.FillBounds
+                        )
+                    }
+                    when {
+                        error.isNotEmpty() -> Icon(Icons.Outlined.CloudOff, null, Modifier.size(40.dp), tint = Color.White)
+                        shot == null -> CircularProgressIndicator()
+                        black -> ScreenOff { send("/api/screen/wake") }
+                    }
+                }
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ send("/api/screen/swipe?x1=0.85&y1=0.5&x2=0.15&y2=0.5") }) { Text("Scorri a sinistra") }
-            OutlinedButton({ send("/api/screen/swipe?x1=0.15&y1=0.5&x2=0.85&y2=0.5") }) { Text("Destra") }
+
+        // i tre tasti di Android, sotto lo schermo come su un telefono
+        Surface(Modifier.fillMaxWidth(), shape = CircleShape, color = colors.surfaceContainerHigh) {
+            Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                IconButton({ key("back") }, Modifier.weight(1f)) { Icon(Icons.Outlined.ArrowBack, "Indietro") }
+                IconButton({ key("home") }, Modifier.weight(1f)) { Icon(Icons.Outlined.Home, "Home") }
+                IconButton({ key("recents") }, Modifier.weight(1f)) { Icon(Icons.Outlined.ViewCarousel, "Recenti") }
+            }
         }
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Testo da scrivere") })
-        Button({ send("/api/screen/text?t=" + URLEncoder.encode(text, "UTF-8")) }) { Text("Scrivi nel campo") }
+        Button({ full = true }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Icon(Icons.Outlined.Fullscreen, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Usa a tutto schermo")
+        }
+
+        listOf(
+            Triple("Accendi", Icons.Outlined.LightMode) { send("/api/screen/wake") },
+            Triple("Blocca", Icons.Outlined.Lock) { key("lock") },
+            Triple("Menu spegni", Icons.Outlined.PowerSettingsNew) { key("power") },
+            Triple("Notifiche", Icons.Outlined.Notifications) { key("notifications") },
+            Triple("Imp. rapide", Icons.Outlined.Tune) { key("quick") },
+            Triple("Salva foto", Icons.Outlined.PhotoCamera) { shot?.let { note = save(ctx, it) }; Unit }
+        ).chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { (name, icon, action) -> SmallTile(name, icon, Modifier.weight(1f), action) }
+            }
+        }
+
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = colors.surfaceContainerHigh) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Fluidità", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Con più fotogrammi Android chiede una conferma sull'altro telefono: toccala dall'anteprima.",
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton({ send("/api/screen/fast?on=1") }) { Text("Più fotogrammi") }
+                    OutlinedButton({ send("/api/screen/fast?on=0") }) { Text("Normale") }
+                }
+            }
+        }
+
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = colors.surfaceContainerHigh) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Scrivi sul telefono", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    text, { text = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Tocca prima il campo di testo") }, shape = RoundedCornerShape(16.dp),
+                    trailingIcon = {
+                        IconButton({ send("/api/screen/text?t=" + URLEncoder.encode(text, "UTF-8")) }, enabled = text.isNotEmpty()) {
+                            Icon(Icons.Outlined.Send, "Scrivi")
+                        }
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -244,7 +388,7 @@ private fun save(ctx: android.content.Context, image: Bitmap): String {
  * Il pulsante tondo, che si può spostare, apre tasti, strumenti e l'uscita.
  */
 @Composable
-private fun FullScreen(shot: Bitmap?, message: String, send: (String) -> Unit, exit: () -> Unit) {
+private fun FullScreen(shot: Bitmap?, black: Boolean, message: String, send: (String) -> Unit, exit: () -> Unit) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
@@ -284,31 +428,11 @@ private fun FullScreen(shot: Bitmap?, message: String, send: (String) -> Unit, e
             shot?.let {
                 Image(
                     it.asImageBitmap(), "Schermo del telefono",
-                    Modifier.aspectRatio(it.width.toFloat() / it.height).pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown()
-                            var last = down
-                            while (true) {
-                                val change = awaitPointerEvent().changes.firstOrNull { c -> c.id == down.id } ?: break
-                                change.consume()
-                                last = change
-                                if (!change.pressed) break
-                            }
-                            val ms = last.uptimeMillis - down.uptimeMillis
-                            val from = down.position
-                            val to = last.position
-                            val w = size.width.toFloat()
-                            val h = size.height.toFloat()
-                            if ((to - from).getDistance() < viewConfiguration.touchSlop * 2) {
-                                send("/api/screen/tap?x=${from.x / w}&y=${from.y / h}" + if (ms > 500) "&long=1" else "")
-                            } else {
-                                send("/api/screen/swipe?x1=${from.x / w}&y1=${from.y / h}&x2=${to.x / w}&y2=${to.y / h}&ms=$ms")
-                            }
-                        }
-                    },
+                    Modifier.aspectRatio(it.width.toFloat() / it.height).remoteTouch(send),
                     contentScale = ContentScale.FillBounds
                 )
             } ?: CircularProgressIndicator()
+            if (black && shot != null) ScreenOff { send("/api/screen/wake") }
 
             val note = message.ifEmpty { saved }
             if (note.isNotEmpty()) Surface(Modifier.align(Alignment.TopCenter).padding(32.dp), shape = MaterialTheme.shapes.medium) {
