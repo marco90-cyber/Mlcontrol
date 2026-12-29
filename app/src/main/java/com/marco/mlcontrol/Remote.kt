@@ -217,7 +217,7 @@ private fun ScreenOff(wake: () -> Unit) {
     }
 }
 
-/** Comando piccolo con icona e nome, tre per riga. */
+/** Comando piccolo con icona e nome. */
 @Composable
 private fun SmallTile(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     Surface(onClick, modifier, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -318,6 +318,19 @@ fun ScreenPage() {
                 IconButton({ key("recents") }, Modifier.weight(1f)) { Icon(Icons.Outlined.ViewCarousel, "Recenti") }
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilledTonalButton({ send("/api/screen/wake") }, Modifier.weight(1f).heightIn(min = 56.dp)) {
+                Icon(Icons.Outlined.LightMode, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Accendi")
+            }
+            // il blocco di Android spegne subito lo schermo
+            FilledTonalButton({ key("lock") }, Modifier.weight(1f).heightIn(min = 56.dp)) {
+                Icon(Icons.Outlined.Bedtime, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Spegni")
+            }
+        }
         Button({ full = true }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
             Icon(Icons.Outlined.Fullscreen, null)
             Spacer(Modifier.width(8.dp))
@@ -325,13 +338,11 @@ fun ScreenPage() {
         }
 
         listOf(
-            Triple("Accendi", Icons.Outlined.LightMode) { send("/api/screen/wake") },
-            Triple("Blocca", Icons.Outlined.Lock) { key("lock") },
-            Triple("Menu spegni", Icons.Outlined.PowerSettingsNew) { key("power") },
             Triple("Notifiche", Icons.Outlined.Notifications) { key("notifications") },
             Triple("Imp. rapide", Icons.Outlined.Tune) { key("quick") },
-            Triple("Salva foto", Icons.Outlined.PhotoCamera) { shot?.let { note = save(ctx, it) }; Unit }
-        ).chunked(3).forEach { row ->
+            Triple("Salva foto", Icons.Outlined.PhotoCamera) { shot?.let { note = save(ctx, it) }; Unit },
+            Triple("Menu riavvio", Icons.Outlined.PowerSettingsNew) { key("power") }
+        ).chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { (name, icon, action) -> SmallTile(name, icon, Modifier.weight(1f), action) }
             }
@@ -479,13 +490,13 @@ private fun FullScreen(shot: Bitmap?, black: Boolean, message: String, send: (St
                         Triple("Recenti", Icons.Outlined.ViewCarousel) { key("recents") },
                         Triple("Notifiche", Icons.Outlined.Notifications) { key("notifications") },
                         Triple("Impostazioni rapide", Icons.Outlined.Tune) { key("quick") },
-                        Triple("Menu spegni", Icons.Outlined.PowerSettingsNew) { key("power") }
+                        Triple("Menu riavvio", Icons.Outlined.PowerSettingsNew) { key("power") }
                     ))
                     Group("Strumenti", listOf(
                         Triple("Più fotogrammi", Icons.Outlined.Speed) { send("/api/screen/fast?on=1") },
                         Triple("Schermo normale", Icons.Outlined.SlowMotionVideo) { send("/api/screen/fast?on=0") },
                         Triple("Accendi schermo", Icons.Outlined.LightMode) { send("/api/screen/wake") },
-                        Triple("Blocca", Icons.Outlined.Lock) { key("lock") },
+                        Triple("Spegni schermo", Icons.Outlined.Bedtime) { key("lock") },
                         Triple("Scrivi testo", Icons.Outlined.Keyboard) { writing = true },
                         Triple("Salva schermata", Icons.Outlined.PhotoCamera) { shot?.let { saved = save(ctx, it) } },
                         Triple("Torcia sì", Icons.Outlined.FlashlightOn) { send("/api/cmd/torch?on=1") },
