@@ -130,7 +130,7 @@ fun GuardPage(api: Api) {
             send("set?noise=" + if (noise) 0 else 1)
         }
     }
-    MLGroup("Notifiche") { NotifySwitch("Avvisami su questo telefono", "Controlla gli avvisi ogni 30 secondi") }
+    MLGroup("Notifiche") { NotifySwitch("Avvisami su questo telefono", "Controlla gli avvisi ogni 10 secondi") }
 
     TitleCard("Regolazioni", Icons.Outlined.Tune) {
         Text("Sensibilità", style = MaterialTheme.typography.labelLarge)

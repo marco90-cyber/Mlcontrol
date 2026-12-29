@@ -58,7 +58,7 @@ fun openServer(ctx: Context, path: String, post: Boolean = false, setup: (HttpUR
     }
 }
 
-/** Controlla ogni 30 secondi se ci sono avvisi nuovi e li mostra come notifiche. */
+/** Controlla ogni 10 secondi se ci sono avvisi nuovi e li mostra come notifiche. */
 class ClientService : Service() {
     companion object {
         val running = mutableStateOf(false)
