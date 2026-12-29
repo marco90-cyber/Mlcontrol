@@ -31,60 +31,161 @@ private fun palette() = MaterialTheme.colorScheme.let { c ->
     Palette(c.surfaceContainerHigh, c.outlineVariant, c.onSurface, c.onSurfaceVariant, c.primary, c.tertiary, c.surfaceContainerLowest)
 }
 
-@Composable
-private fun Box(p: Palette, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier, RoundedCornerShape(24.dp), p.card, p.text) {
-        Column(Modifier.padding(16.dp), content = content)
-    }
-}
-
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
+/** La pagina iniziale: come sta il telefono, le scorciatoie e i dati dal vivo. */
 @Composable
-fun Overview(data: JSONObject) {
+fun Overview(name: String, data: JSONObject?, problem: String, ring: () -> Unit, open: (String) -> Unit) {
     val p = palette()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(data.optString("phone"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val colors = MaterialTheme.colorScheme
+    val tiles = data?.optJSONArray("tiles")?.objects().orEmpty().associateBy { it.getString("title") }
+    val status = data?.optJSONObject("status")
+    val services = data?.optJSONArray("services")?.objects().orEmpty()
+    val warning = problem.isNotEmpty()
 
-        data.optJSONObject("status")?.let { s ->
-            Box(p, Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Dot(if (s.getBoolean("ok")) p.accent else p.warn)
-                    Column(Modifier.padding(start = 12.dp)) {
-                        Text(s.getString("title"), fontWeight = FontWeight.SemiBold)
-                        Text(s.getString("note"), color = p.muted, fontSize = 12.sp)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // stato e batteria
+        Surface(
+            Modifier.fillMaxWidth(), RoundedCornerShape(28.dp),
+            if (warning) colors.errorContainer else colors.primaryContainer,
+            if (warning) colors.onErrorContainer else colors.onPrimaryContainer
+        ) {
+            Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                val ink = LocalContentColor.current
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val phone = data?.optString("phone").orEmpty().split(" · ")
+                    Text(name.ifEmpty { phone[0] }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(phone.take(2).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            when {
+                                warning -> Icons.Outlined.CloudOff
+                                status == null -> Icons.Outlined.Sync
+                                status.getBoolean("ok") -> Icons.Outlined.CheckCircle
+                                else -> Icons.Outlined.ErrorOutline
+                            }, null, Modifier.size(20.dp)
+                        )
+                        Text(problem.ifEmpty { status?.getString("title") ?: "Collegamento…" }, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (!warning && phone.size > 2) Text(phone[2].replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall)
+                }
+                tiles["Batteria"]?.let { b ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                { b.optInt("percent") / 100f }, Modifier.fillMaxSize(), strokeWidth = 8.dp,
+                                color = if (b.optBoolean("warn")) colors.error else ink, trackColor = ink.copy(alpha = 0.15f)
+                            )
+                            Text(b.getString("value") + "%", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val charging = b.getString("note") == "In carica"
+                            if (charging) Icon(Icons.Outlined.Bolt, null, Modifier.size(14.dp))
+                            Text(if (charging) "In carica" else "Batteria", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
         }
 
-        data.optJSONArray("tiles")?.objects()?.chunked(2)?.forEach { pair ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { Tile(p, it, Modifier.weight(1f).fillMaxHeight()) }
-            }
-        }
-
-        data.optJSONArray("addresses")?.let { a ->
-            Text("Raggiungi questo telefono", fontWeight = FontWeight.SemiBold)
-            Box(p, Modifier.fillMaxWidth()) {
-                for (i in 0 until a.length()) Text("http://${a.getString(i)}:${data.optInt("port")}", fontWeight = FontWeight.SemiBold)
-                if (a.length() == 0) Text("Nessuna rete", color = p.muted)
-            }
-        }
-
-        data.optJSONArray("services")?.objects()?.let { list ->
-            Text("Servizi", fontWeight = FontWeight.SemiBold)
-            Box(p, Modifier.fillMaxWidth()) {
-                list.forEach { s ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dot(if (s.getBoolean("problem")) p.warn else if (s.getBoolean("on")) p.accent else p.muted)
-                        Text(s.getString("name"), Modifier.weight(1f).padding(start = 12.dp))
-                        Text(s.getString("state"), color = p.muted)
+        // scorciatoie
+        listOf(
+            listOf(
+                Triple("Suona", Icons.Outlined.NotificationsActive, ring), Triple("Schermo", Icons.Outlined.Smartphone) { open("screen") },
+                Triple("Camera", Icons.Outlined.PhotoCamera) { open("camera") }, Triple("File", Icons.Outlined.Folder) { open("files") }
+            ),
+            listOf(
+                Triple("Comandi", Icons.Outlined.SettingsRemote) { open("cmd") }, Triple("Microfono", Icons.Outlined.Mic) { open("mic") },
+                Triple("Sensori", Icons.Outlined.Sensors) { open("sensors") }, Triple("Aggiorna", Icons.Outlined.SystemUpdate) { open("update") }
+            )
+        ).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (label, icon, action) ->
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable(onClick = action).padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            Modifier.size(56.dp).clip(RoundedCornerShape(20.dp)).background(colors.secondaryContainer), contentAlignment = Alignment.Center
+                        ) { Icon(icon, null, tint = colors.onSecondaryContainer) }
+                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
+                }
+            }
+        }
+    }
+    if (data == null) {
+        if (!warning) Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
+    SignalCard(data)
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        tiles["Rete"]?.let { Meter(p, it, Modifier.fillMaxWidth()) { open("net") } }
+        listOf(
+            listOf("Memoria in uso" to "files", "RAM in uso" to "info"),
+            listOf("Frequenza CPU" to "info", "Temperatura" to "info")
+        ).forEach { pair ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { (title, page) -> tiles[title]?.let { t -> Meter(p, t, Modifier.weight(1f).fillMaxHeight()) { open(page) } } }
+            }
+        }
+
+        val alerts = data.optJSONArray("alerts")?.objects().orEmpty().takeLast(3).asReversed()
+        if (alerts.isNotEmpty()) Section(p, "Ultimi avvisi", Icons.Outlined.NotificationsNone) {
+            val now = System.currentTimeMillis()
+            alerts.forEach { a ->
+                Column {
+                    Text(a.getString("text"))
+                    Text(
+                        android.text.format.DateUtils.getRelativeTimeSpanString(a.getLong("time"), now, android.text.format.DateUtils.MINUTE_IN_MILLIS).toString(),
+                        color = p.muted, style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+
+        if (services.isNotEmpty()) Section(p, "Servizi", Icons.Outlined.Tune) {
+            // prima quelli da sistemare
+            services.sortedBy { if (it.getBoolean("problem")) 0 else if (it.getBoolean("on")) 1 else 2 }.forEach { s ->
+                val bad = s.getBoolean("problem")
+                val on = s.getBoolean("on")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (bad) Icons.Outlined.ErrorOutline else if (on) Icons.Outlined.CheckCircle else Icons.Outlined.RemoveCircleOutline,
+                        null, Modifier.size(20.dp), tint = if (bad) colors.error else if (on) p.accent else p.muted
+                    )
+                    Text(s.getString("name"), Modifier.weight(1f))
+                    Text(s.getString("state"), color = if (bad) colors.error else p.muted, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        data.optJSONArray("addresses")?.takeIf { it.length() > 0 }?.let { a ->
+            Section(p, "Indirizzi del telefono", Icons.Outlined.Link) {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Column { for (i in 0 until a.length()) Text("http://${a.getString(i)}:${data.optInt("port")}") }
                 }
             }
         }
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun Section(p: Palette, title: String, icon: ImageVector, content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(24.dp), p.card, p.text) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(20.dp), tint = p.accent)
+                Text(title, style = MaterialTheme.typography.titleMedium)
+            }
+            content()
+        }
     }
 }
 
@@ -164,7 +265,7 @@ private fun CategoryTile(
             val spark = tile?.optJSONArray("spark")
             if (spark != null) Spark(p, spark, tile.optDouble("max", 0.0))
             else if (tile != null) {
-                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(p.track)) {
+                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(p.track)) {
                     Spacer(Modifier.fillMaxHeight().fillMaxWidth(tile.optInt("percent") / 100f).clip(CircleShape).background(p.accent))
                 }
             }
@@ -179,35 +280,38 @@ private fun Dot(color: Color) {
     Spacer(Modifier.size(8.dp).clip(CircleShape).background(color))
 }
 
+/** Un dato dal vivo con grafico o barra; toccandolo si apre la sua categoria. */
 @Composable
-private fun Tile(p: Palette, t: JSONObject, modifier: Modifier) {
+private fun Meter(p: Palette, t: JSONObject, modifier: Modifier, onClick: () -> Unit) {
     val title = t.getString("title")
     val icon = when (title) {
         "Temperatura" -> Icons.Outlined.Thermostat
         "Rete" -> Icons.Outlined.SwapVert
-        "Batteria" -> Icons.Outlined.BatteryStd
         "Memoria in uso" -> Icons.Outlined.Storage
         else -> Icons.Outlined.Memory
     }
-    Box(p, modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(16.dp), tint = p.muted)
-            Text(title, Modifier.padding(start = 6.dp), fontSize = 12.sp)
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(t.getString("value"), fontSize = if (title == "Rete") 20.sp else 28.sp, fontWeight = FontWeight.SemiBold)
-        if (t.getString("unit").isNotEmpty()) Text(t.getString("unit"), color = p.muted, fontSize = 12.sp)
-        Spacer(Modifier.height(10.dp))
-        val spark = t.optJSONArray("spark")
-        if (spark != null) Spark(p, spark, t.optDouble("max", 0.0))
-        else {
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(p.track)) {
-                Spacer(Modifier.fillMaxHeight().fillMaxWidth(t.optInt("percent") / 100f)
-                    .clip(CircleShape).background(if (t.optBoolean("warn")) p.warn else p.accent))
+    val warn = t.optBoolean("warn")
+    Surface(onClick, modifier, shape = RoundedCornerShape(24.dp), color = p.card, contentColor = p.text) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(20.dp), tint = if (warn) p.warn else p.accent)
+                Text(
+                    when (title) { "Memoria in uso" -> "Memoria"; "RAM in uso" -> "RAM"; "Frequenza CPU" -> "CPU"; "Rete" -> "Traffico di rete"; else -> title },
+                    style = MaterialTheme.typography.labelLarge, color = p.muted
+                )
             }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(t.getString("value"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (t.getString("unit").isNotEmpty()) Text(t.getString("unit"), Modifier.padding(bottom = 3.dp), color = p.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            val spark = t.optJSONArray("spark")
+            if (spark != null) Spark(p, spark, t.optDouble("max", 0.0))
+            else LinearProgressIndicator(
+                { t.optInt("percent") / 100f }, Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                color = if (warn) p.warn else p.accent, trackColor = p.track
+            )
+            Text(t.getString("note"), color = p.muted, style = MaterialTheme.typography.bodySmall)
         }
-        Spacer(Modifier.height(10.dp))
-        Text(t.getString("note"), color = p.muted, fontSize = 11.sp, lineHeight = 14.sp)
     }
 }
 

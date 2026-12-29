@@ -107,7 +107,7 @@ fun SensorsPage(api: Api) {
             val type = s.getInt("type")
             val v = values(s)
             if (KINDS[type]?.chart == true && v.isNotEmpty()) {
-                val main = if (v.size >= 3 && type !in setOf(Sensor.TYPE_LIGHT, Sensor.TYPE_PRESSURE)) sqrt(v.take(3).sumOf { (it * it).toDouble() }).toFloat() else v[0]
+                val main = if (v.size >= 3 && KINDS[type]?.group in setOf(MOTION, POSITION)) sqrt(v.take(3).sumOf { (it * it).toDouble() }).toFloat() else v[0]
                 history[type] = (history[type].orEmpty() + main).takeLast(60)
             }
         }

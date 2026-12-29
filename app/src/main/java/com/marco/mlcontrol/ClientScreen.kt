@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,11 +17,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLSettingsScaffold
 import com.marco.mltheme.MLSwitchRow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -29,6 +35,8 @@ fun ClientHome() {
     val ctx = LocalContext.current
     var current by remember { Servers.all(ctx); mutableStateOf(Servers.current(ctx)) }
     val connected = current != null
+    val scope = rememberCoroutineScope()
+    val owner = LocalLifecycleOwner.current
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var status by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(if (connected) 0 else 1) }
@@ -37,11 +45,23 @@ fun ClientHome() {
     LaunchedEffect(current) {
         data = null
         status = ""
-        while (current != null) {
-            runCatching { withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/info")) } }
-                .onSuccess { data = it; status = "" }
-                .onFailure { status = if (it is BadKey) "Chiave errata" else "Telefono non raggiungibile" }
-            delay(5000)
+        // si ferma quando l'app non è in primo piano
+        if (current != null) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                runCatching { withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/info")) } }
+                    .onSuccess { data = it; status = "" }
+                    .onFailure {
+                        if (it is CancellationException) throw it
+                        status = if (it is BadKey) "Chiave errata" else "Telefono non raggiungibile"
+                    }
+                delay(5000)
+            }
+        }
+    }
+    fun ring() {
+        scope.launch {
+            val ok = runCatching { withContext(Dispatchers.IO) { call(ctx, "/api/ring", post = true) } }.isSuccess
+            Toast.makeText(ctx, if (ok) "Il telefono suona per 30 secondi" else "Comando non riuscito", Toast.LENGTH_SHORT).show()
         }
     }
     fun open(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -120,10 +140,7 @@ fun ClientHome() {
         when {
             tab == 0 -> MLSettingsScaffold("Panoramica", onBack = null) {
                 if (!connected) NotConnected() else {
-                    Problem()
-                    CategoryGrid(data, null, "", true, listOf(mic, updates), onStatus = null) { page = it; tab = 1 }
-                    SignalCard(data)
-                    data?.let { Overview(it) }
+                    Overview(current?.name.orEmpty(), data, status, ::ring) { page = it; tab = 1 }
                 }
             }
             tab == 2 -> SettingsScreen()
