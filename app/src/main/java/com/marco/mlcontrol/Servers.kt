@@ -1,6 +1,7 @@
 package com.marco.mlcontrol
 
 import android.content.Context
+import androidx.compose.runtime.mutableIntStateOf
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -8,6 +9,24 @@ import org.json.JSONObject
 data class Server(val id: Long, val name: String, val local: String, val tail: String, val key: String)
 
 object Servers {
+    /** Cresce quando un indirizzo viene aggiornato da solo: le pagine aperte rileggono l'elenco. */
+    val changed = mutableIntStateOf(0)
+
+    /** MlServer dice i suoi indirizzi: se quello di casa salvato non c'è più, si sostituisce. */
+    @Synchronized
+    fun learn(ctx: Context, id: Long, answer: JSONObject) {
+        val list = all(ctx)
+        val old = list.firstOrNull { it.id == id } ?: return
+        val home = answer.optJSONArray("home")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+        val local = if (home.isEmpty() || old.local in home) old.local else home[0]
+        val tail = old.tail.ifEmpty { answer.optString("tail") }
+        if (local == old.local && tail == old.tail) return
+        save(ctx, list.map { if (it.id == id) it.copy(local = local, tail = tail) else it })
+        val p = prefs(ctx)
+        if (p.getLong("current", 0) == id && local.isNotEmpty()) p.edit().putString("host", local).putString("alt", tail).apply()
+        changed.intValue++
+    }
+
     fun clean(address: String) = address.trim().removePrefix("http://").substringBefore("/").substringBefore(":")
 
     fun all(ctx: Context): List<Server> {

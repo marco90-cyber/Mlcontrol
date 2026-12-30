@@ -16,7 +16,6 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -181,7 +180,7 @@ class ClientService : Service() {
         wake.acquire(30_000)
         val c = openServer(this, "/api/alerts?after=${seen.coerceAtLeast(0)}&wait=$wait") { it.readTimeout = (WAIT + 30) * 1000 }
         open = c
-        val list: JSONArray
+        val answer: JSONObject
         var rest = 0
         try {
             if (closed) return 0
@@ -189,13 +188,13 @@ class ClientService : Service() {
             val code = c.responseCode
             wake.acquire(30_000)
             if (code == 401) throw BadKey()
-            list = if (code == 404) {
+            answer = if (code == 404) {
                 // MlServer non aggiornato: si guarda ogni 15 secondi come prima
                 rest = 15
-                JSONObject(call(this, "/api/info")).getJSONArray("alerts")
+                JSONObject(call(this, "/api/info"))
             } else {
                 if (code != 200) throw IOException("Errore $code")
-                JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("alerts")
+                JSONObject(c.inputStream.bufferedReader().readText())
             }
         } finally {
             open = null
@@ -203,6 +202,8 @@ class ClientService : Service() {
         }
         // nel frattempo si può essere passati a un altro telefono
         if (closed || p.getLong("current", 0) != server) return 0
+        Servers.learn(this, server, answer)
+        val list = answer.getJSONArray("alerts")
         lastOk = SystemClock.elapsedRealtime()
         contact.longValue = System.currentTimeMillis()
         problem.value = ""

@@ -31,7 +31,7 @@ private fun reach(s: Server): String? = listOf(s.local to "Raggiungibile in casa
 fun ServerList(current: Long, onSelect: (Server?) -> Unit) {
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    var list by remember { mutableStateOf(Servers.all(ctx)) }
+    var list by remember(Servers.changed.intValue) { mutableStateOf(Servers.all(ctx)) }
     var editing by remember { mutableStateOf<Server?>(null) }
     var deleting by remember { mutableStateOf<Server?>(null) }
     val found = remember { mutableStateMapOf<Long, String>() }
@@ -89,7 +89,7 @@ fun ServerList(current: Long, onSelect: (Server?) -> Unit) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(e.name, { editing = e.copy(name = it) }, Modifier.fillMaxWidth(), label = { Text("Nome") }, singleLine = true, shape = shape)
-                    OutlinedTextField(e.local, { editing = e.copy(local = it) }, Modifier.fillMaxWidth(), label = { Text("Indirizzo di casa") }, singleLine = true, shape = shape)
+                    OutlinedTextField(e.local, { editing = e.copy(local = it) }, Modifier.fillMaxWidth(), label = { Text("Indirizzo di casa (si aggiorna da solo)") }, singleLine = true, shape = shape)
                     OutlinedTextField(e.tail, { editing = e.copy(tail = it) }, Modifier.fillMaxWidth(), label = { Text("Tailscale (facoltativo)") }, singleLine = true, shape = shape)
                     OutlinedTextField(e.key, { editing = e.copy(key = it) }, Modifier.fillMaxWidth(), label = { Text("Chiave di accesso") }, singleLine = true, shape = shape)
                     if (e.id != 0L) TextButton({ editing = null; deleting = e }) { Text("Elimina telefono", color = colors.error) }

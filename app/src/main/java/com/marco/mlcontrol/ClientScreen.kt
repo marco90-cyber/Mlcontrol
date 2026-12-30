@@ -35,13 +35,16 @@ fun ClientHome() {
     var status by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(if (connected) 0 else 1) }
 
-    LaunchedEffect(current) {
+    val changed = Servers.changed.intValue
+    LaunchedEffect(changed) { if (changed > 0) current = Servers.current(ctx) }
+    LaunchedEffect(current?.id, current?.key) {
         data = null
         status = ""
+        val id = current?.id ?: 0
         // si ferma quando l'app non è in primo piano
         if (current != null) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                runCatching { withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/info")) } }
+                runCatching { withContext(Dispatchers.IO) { JSONObject(call(ctx, "/api/info")).also { Servers.learn(ctx, id, it) } } }
                     .onSuccess { data = it; status = "" }
                     .onFailure {
                         if (it is CancellationException) throw it
@@ -128,7 +131,7 @@ fun ClientHome() {
             tab == 2 -> SettingsScreen(current?.name) { page = "phones"; tab = 1 }
             connected && page == "files" -> RemoteFiles { page = "" }
             connected && page == "apps" -> AppsPage({ page = "" }) { page = "screen" }
-            connected && page.isNotEmpty() -> key(current, page) {
+            connected && page.isNotEmpty() -> key(current?.id, page) {
                 val title = categories.firstOrNull { it.id == page }?.name ?: "I miei telefoni"
                 MLSettingsScaffold(title, onBack = { page = "" }) {
                     Problem()
