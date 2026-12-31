@@ -1,6 +1,8 @@
 package com.marco.mlcontrol
 
 import android.view.WindowManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.provider.MediaStore
 import androidx.compose.foundation.background
@@ -69,6 +71,50 @@ private fun rememberSend(note: (String) -> Unit): (String) -> Unit {
                 .fold({ if (it == "ok") "" else it }, { it.message ?: "Non riuscito" }))
         }
     }
+}
+
+/** Appunti tra i due telefoni: copia da quello controllato a questo e incolla da questo a quello. */
+private class Clip(val copy: () -> Unit, val paste: () -> Unit)
+
+/** Chiama [new]; se MlServer sull'altro telefono non lo conosce ancora usa [old]. */
+private fun orOld(new: () -> String, old: () -> String): String =
+    try { new() } catch (e: IllegalStateException) { if (e.message == "Non trovato") old() else throw e }
+
+@Composable
+private fun rememberClip(note: (String) -> Unit): Clip {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = ctx.getSystemService(ClipboardManager::class.java)
+    fun work(start: String, block: suspend () -> String) {
+        note(start)
+        scope.launch {
+            note(try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { e.message ?: "Non riuscito" })
+        }
+    }
+    return Clip(
+        copy = {
+            work("Copio dall'altro telefono…") {
+                val found = withContext(Dispatchers.IO) {
+                    orOld({ call(ctx, "/api/screen/copy", post = true) }, { call(ctx, "/api/cmd/clipboard") })
+                }
+                clipboard.setPrimaryClip(ClipData.newPlainText("MLControl", found))
+                val start = found.replace('\n', ' ')
+                "Copiato qui: " + if (start.length > 40) start.take(40) + "…" else start
+            }
+        },
+        paste = {
+            val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+            if (text.isEmpty()) note("Gli appunti di questo telefono sono vuoti")
+            else work("Incollo sull'altro telefono…") {
+                withContext(Dispatchers.IO) {
+                    orOld({ post(ctx, "/api/screen/paste", text) }) {
+                        post(ctx, "/api/cmd/clipboard", text)
+                        "Copiato di là: tieni premuto sul campo e scegli Incolla. Aggiorna MlServer per incollare da qui"
+                    }
+                }
+            }
+        }
+    )
 }
 
 /** Vero se il fotogramma è tutto nero: di solito lo schermo dell'altro telefono è spento. */
@@ -148,6 +194,7 @@ fun ScreenPage() {
     var error by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
     val send = rememberSend { note = it }
+    val clip = rememberClip { note = it }
     var full by rememberSaveable { mutableStateOf(false) }
     fun key(k: String) = send("/api/screen/key?k=$k")
 
@@ -167,7 +214,11 @@ fun ScreenPage() {
             }
         }
     }
-    if (full) FullScreen(shot, black, error.ifEmpty { note }, send) { full = false }
+    // i messaggi spariscono da soli: a tutto schermo coprono l'immagine
+    LaunchedEffect(note) {
+        if (note.isNotEmpty()) { delay(8000); note = "" }
+    }
+    if (full) FullScreen(shot, black, error.ifEmpty { note }, send, clip) { full = false }
 
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -248,6 +299,8 @@ fun ScreenPage() {
         }
 
         listOf(
+            Triple("Copia da remoto", Icons.Outlined.ContentCopy) { clip.copy() },
+            Triple("Incolla su remoto", Icons.Outlined.ContentPaste) { clip.paste() },
             Triple("Notifiche", Icons.Outlined.Notifications) { key("notifications") },
             Triple("Imp. rapide", Icons.Outlined.Tune) { key("quick") },
             Triple("Salva foto", Icons.Outlined.PhotoCamera) { shot?.let { note = saveImage(ctx, it, "schermo") }; Unit },
@@ -335,7 +388,7 @@ fun Immersive() {
  * Il pulsante tondo, che si può spostare, apre tasti, strumenti e l'uscita.
  */
 @Composable
-private fun FullScreen(shot: Bitmap?, black: Boolean, message: String, send: (String) -> Unit, exit: () -> Unit) {
+private fun FullScreen(shot: Bitmap?, black: Boolean, message: String, send: (String) -> Unit, clip: Clip, exit: () -> Unit) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
@@ -382,44 +435,51 @@ private fun FullScreen(shot: Bitmap?, black: Boolean, message: String, send: (St
             ) { Icon(if (menu) Icons.Outlined.Close else Icons.Outlined.Widgets, "Opzioni") }
 
             if (menu) Surface(Modifier.align(Alignment.BottomCenter).padding(12.dp), shape = MaterialTheme.shapes.large) {
-                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(12.dp)) {
-                    @Composable
-                    fun Group(title: String, items: List<Triple<String, ImageVector, () -> Unit>>) {
-                        Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 6.dp))
-                        items.chunked(3).forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                row.forEach { (name, icon, action) ->
-                                    TextButton({ menu = false; saved = ""; action() }, Modifier.weight(1f)) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Icon(icon, null)
-                                            Text(name, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                // l'uscita resta sempre visibile, scorre solo il resto
+                Column(Modifier.heightIn(max = 520.dp).padding(12.dp)) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        @Composable
+                        fun Group(title: String, items: List<Triple<String, ImageVector, () -> Unit>>) {
+                            Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 6.dp))
+                            items.chunked(3).forEach { row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    row.forEach { (name, icon, action) ->
+                                        TextButton({ menu = false; saved = ""; action() }, Modifier.weight(1f)) {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Icon(icon, null)
+                                                Text(name, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+                                            }
                                         }
                                     }
+                                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
+                        Group("Tasti", listOf(
+                            Triple("Indietro", Icons.Outlined.ArrowBack) { key("back") },
+                            Triple("Home", Icons.Outlined.Home) { key("home") },
+                            Triple("Recenti", Icons.Outlined.ViewCarousel) { key("recents") },
+                            Triple("Notifiche", Icons.Outlined.Notifications) { key("notifications") },
+                            Triple("Impostazioni rapide", Icons.Outlined.Tune) { key("quick") },
+                            Triple("Menu riavvio", Icons.Outlined.PowerSettingsNew) { key("power") }
+                        ))
+                        Group("Testo", listOf(
+                            Triple("Copia da remoto", Icons.Outlined.ContentCopy) { clip.copy() },
+                            Triple("Incolla su remoto", Icons.Outlined.ContentPaste) { clip.paste() },
+                            Triple("Scrivi testo", Icons.Outlined.Keyboard) { writing = true }
+                        ))
+                        Group("Strumenti", listOf(
+                            Triple("Più fotogrammi", Icons.Outlined.Speed) { send("/api/screen/fast?on=1") },
+                            Triple("Schermo normale", Icons.Outlined.SlowMotionVideo) { send("/api/screen/fast?on=0") },
+                            Triple("Accendi schermo", Icons.Outlined.LightMode) { send("/api/screen/wake") },
+                            Triple("Spegni schermo", Icons.Outlined.Bedtime) { key("lock") },
+                            Triple("Salva schermata", Icons.Outlined.PhotoCamera) { shot?.let { saved = saveImage(ctx, it, "schermo") } },
+                            Triple("Torcia sì", Icons.Outlined.FlashlightOn) { send("/api/cmd/torch?on=1") },
+                            Triple("Torcia no", Icons.Outlined.FlashlightOff) { send("/api/cmd/torch?on=0") },
+                            Triple("Fai suonare", Icons.Outlined.NotificationsActive) { send("/api/ring") },
+                            Triple("Ferma suono", Icons.Outlined.NotificationsOff) { send("/api/stop") }
+                        ))
                     }
-                    Group("Tasti", listOf(
-                        Triple("Indietro", Icons.Outlined.ArrowBack) { key("back") },
-                        Triple("Home", Icons.Outlined.Home) { key("home") },
-                        Triple("Recenti", Icons.Outlined.ViewCarousel) { key("recents") },
-                        Triple("Notifiche", Icons.Outlined.Notifications) { key("notifications") },
-                        Triple("Impostazioni rapide", Icons.Outlined.Tune) { key("quick") },
-                        Triple("Menu riavvio", Icons.Outlined.PowerSettingsNew) { key("power") }
-                    ))
-                    Group("Strumenti", listOf(
-                        Triple("Più fotogrammi", Icons.Outlined.Speed) { send("/api/screen/fast?on=1") },
-                        Triple("Schermo normale", Icons.Outlined.SlowMotionVideo) { send("/api/screen/fast?on=0") },
-                        Triple("Accendi schermo", Icons.Outlined.LightMode) { send("/api/screen/wake") },
-                        Triple("Spegni schermo", Icons.Outlined.Bedtime) { key("lock") },
-                        Triple("Scrivi testo", Icons.Outlined.Keyboard) { writing = true },
-                        Triple("Salva schermata", Icons.Outlined.PhotoCamera) { shot?.let { saved = saveImage(ctx, it, "schermo") } },
-                        Triple("Torcia sì", Icons.Outlined.FlashlightOn) { send("/api/cmd/torch?on=1") },
-                        Triple("Torcia no", Icons.Outlined.FlashlightOff) { send("/api/cmd/torch?on=0") },
-                        Triple("Fai suonare", Icons.Outlined.NotificationsActive) { send("/api/ring") },
-                        Triple("Ferma suono", Icons.Outlined.NotificationsOff) { send("/api/stop") }
-                    ))
                     Button({ exit() }, Modifier.fillMaxWidth()) { Text("Esci da tutto schermo") }
                 }
             }
