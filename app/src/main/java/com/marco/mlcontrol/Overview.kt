@@ -122,6 +122,7 @@ fun Overview(name: String, data: JSONObject?, problem: String, ring: () -> Unit,
         return
     }
 
+    if (!warning) LinkCard()
     SignalCard(data)
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
